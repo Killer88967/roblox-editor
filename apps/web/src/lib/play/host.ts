@@ -9,6 +9,8 @@
  * No runtime imports, so the play tests can load this file in Node.
  */
 import type { NodeInfo, PropertyInfo, Value } from "../types";
+// With the .ts extension so Node's type stripping can load it too (packages/luau/test.mjs).
+import { aabbOf, obbOf, obbOverlap, rayObb, type Obb, type V3 } from "./physics.ts";
 
 /** The parts of WasmEditor play mode uses (an instance of the play copy). */
 export type PlayEditor = {
@@ -19,7 +21,12 @@ export type PlayEditor = {
   tags(id: string): string[];
   apply(ops: unknown): string[];
   copy(id: string): Uint8Array;
+  /** Workspace parts' CFrames (as 4x4 matrices) and sizes, for raycasts. */
+  renderParts(): unknown;
 };
+
+/** What scripts' raycasts and overlap queries filter on (RaycastParams / OverlapParams). */
+type QueryFilter = { ids?: string[]; include?: boolean; respectCanCollide?: boolean };
 
 /** WasmEditor's static helpers. */
 export type PlayStatics = {
@@ -364,7 +371,113 @@ export class PlayHost {
 
   private apply(ops: unknown[]): string[] {
     this.dirty = true;
+    this.generation++;
     return this.editor.apply(ops);
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Raycasts and overlap queries (parts as oriented boxes)
+
+  /** Bumped on every change, so the boxes below are rebuilt only when something moved. */
+  private generation = 0;
+  private boxesAt = -1;
+  private boxList: { obb: Obb; min: V3; max: V3 }[] = [];
+
+  private boxes() {
+    if (this.boxesAt !== this.generation) {
+      const parts = this.editor.renderParts() as { id: string; matrix: number[]; size: V3 }[];
+      this.boxList = parts.map((p) => {
+        const obb = obbOf(p.id, p.matrix, p.size);
+        const [min, max] = aabbOf(obb);
+        return { obb, min, max };
+      });
+      this.boxesAt = this.generation;
+    }
+    return this.boxList;
+  }
+
+  /** Whether a part passes a query's filter (and CanQuery / CanCollide). */
+  private passes(id: string, filter: QueryFilter, listed: Set<string> | null) {
+    if (listed) {
+      const inList = listed.has(id);
+      if (filter.include ? !inList : inList) return false;
+    }
+    const canQuery = this.editor.property(id, "CanQuery") as Value | undefined;
+    if (canQuery?.type === "Bool" && !canQuery.value) return false;
+    if (filter.respectCanCollide) {
+      const canCollide = this.editor.property(id, "CanCollide") as Value | undefined;
+      if (canCollide?.type === "Bool" && !canCollide.value) return false;
+    }
+    return true;
+  }
+
+  /** The filter's instances and everything inside them. */
+  private filterSet(filter: QueryFilter): Set<string> | null {
+    if (!filter.ids) return filter.include ? new Set() : null;
+    const out = new Set<string>();
+    for (const id of filter.ids) {
+      out.add(id);
+      for (const d of this.descendants(id)) out.add(d);
+    }
+    return out;
+  }
+
+  /** workspace:Raycast: the first part a ray enters, within its direction's length. */
+  private raycast(origin: V3, direction: V3, filter: QueryFilter) {
+    const length = Math.hypot(...direction);
+    if (!(length > 0)) return null;
+    const d: V3 = [direction[0] / length, direction[1] / length, direction[2] / length];
+    const end: V3 = [origin[0] + direction[0], origin[1] + direction[1], origin[2] + direction[2]];
+    const lo = origin.map((n, i) => Math.min(n, end[i]));
+    const hi = origin.map((n, i) => Math.max(n, end[i]));
+    const hits: { t: number; normal: V3; id: string }[] = [];
+    for (const b of this.boxes()) {
+      if (b.max[0] < lo[0] || b.min[0] > hi[0] || b.max[1] < lo[1] || b.min[1] > hi[1]) continue;
+      if (b.max[2] < lo[2] || b.min[2] > hi[2]) continue;
+      const hit = rayObb(origin, d, length, b.obb);
+      if (hit) hits.push(hit);
+    }
+    hits.sort((a, b) => a.t - b.t);
+    const listed = this.filterSet(filter);
+    const hit = hits.find((h) => this.passes(h.id, filter, listed));
+    if (!hit) return null;
+    return {
+      i: this.wire(hit.id),
+      p: [origin[0] + d[0] * hit.t, origin[1] + d[1] * hit.t, origin[2] + d[2] * hit.t],
+      n: hit.normal,
+      d: hit.t,
+    };
+  }
+
+  /**
+   * GetPartBoundsInBox / GetPartBoundsInRadius / GetPartsInPart: parts overlapping a box
+   * (a CFrame matrix and size), a sphere, or another part.
+   */
+  private overlap(
+    shape: { box?: { m: number[]; size: V3 }; sphere?: { c: V3; r: number }; part?: string },
+    filter: QueryFilter & { max?: number },
+  ) {
+    let probe: Obb | null = null;
+    let sphere: { c: V3; r: number } | null = null;
+    if (shape.box) probe = obbOf("", shape.box.m, shape.box.size);
+    else if (shape.sphere) sphere = shape.sphere;
+    else if (shape.part) probe = this.boxes().find((b) => b.obb.id === shape.part)?.obb ?? null;
+    if (!probe && !sphere) return [];
+    const [lo, hi] = probe
+      ? aabbOf(probe)
+      : [sphere!.c.map((n) => n - sphere!.r), sphere!.c.map((n) => n + sphere!.r)];
+    const listed = this.filterSet(filter);
+    const out: Wire[] = [];
+    for (const b of this.boxes()) {
+      if (b.obb.id === shape.part) continue;
+      if (b.max[0] < lo[0] || b.min[0] > hi[0] || b.max[1] < lo[1] || b.min[1] > hi[1]) continue;
+      if (b.max[2] < lo[2] || b.min[2] > hi[2]) continue;
+      const touching = probe ? obbOverlap(probe, b.obb) : sphereTouches(sphere!, b.obb);
+      if (!touching || !this.passes(b.obb.id, filter, listed)) continue;
+      out.push(this.wire(b.obb.id));
+      if (filter.max && out.length >= filter.max) break;
+    }
+    return out;
   }
 
   wire(id: string | undefined | null): Wire {
@@ -589,6 +702,13 @@ export class PlayHost {
         return this.descendants(id).map((c) => this.wire(c));
       case "ancestors":
         return this.ancestors(id).map((c) => this.wire(c));
+      case "raycast":
+        return this.raycast(a[0] as V3, a[1] as V3, (a[2] ?? {}) as QueryFilter);
+      case "overlap":
+        return this.overlap(
+          a[0] as Parameters<PlayHost["overlap"]>[0],
+          (a[1] ?? {}) as QueryFilter,
+        );
       case "find":
         return this.find(id, a[1] as string, a[2] === true);
       case "findclass":
@@ -839,3 +959,15 @@ export class PlayHost {
 }
 
 export type { PropertyInfo };
+
+/** Whether a sphere touches an oriented box (closest point on the box within the radius). */
+function sphereTouches(s: { c: V3; r: number }, b: Obb) {
+  let dist2 = 0;
+  for (let i = 0; i < 3; i++) {
+    const ax = b.axes[i];
+    const e = (s.c[0] - b.c[0]) * ax[0] + (s.c[1] - b.c[1]) * ax[1] + (s.c[2] - b.c[2]) * ax[2];
+    const over = Math.abs(e) - b.half[i];
+    if (over > 0) dist2 += over * over;
+  }
+  return dist2 <= s.r * s.r;
+}
