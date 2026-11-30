@@ -7,7 +7,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { LuauVM } from "./index.js";
 import { PlayHost } from "../../apps/web/src/lib/play/host.ts";
-import { obbOf, obbOverlap, stepCharacter } from "../../apps/web/src/lib/play/physics.ts";
+import {
+  obbOf,
+  obbOverlap,
+  r6Angles,
+  r6LimbMatrix,
+  stepCharacter,
+} from "../../apps/web/src/lib/play/physics.ts";
 
 const here = new URL(".", import.meta.url);
 // RBXE_WASM lets a local run swap in a different build of the WASM package.
@@ -234,6 +240,24 @@ local physics = PhysicalProperties.new(2, 0.4, 0.1)
 print("physics", typeof(physics), physics.Density, physics.AcousticAbsorption)
 print("asset require", select(2, pcall(require, 123)))
 print("enum alias", Enum.KeyCode.Unknown == Enum.KeyCode.None, Enum.Font.GothamSemibold.Name)
+local floor = Instance.new("Part")
+floor.Anchored = true
+floor.Size = Vector3.new(10, 1, 10)
+floor.Position = Vector3.new(50, 0, 50)
+floor.Name = "RayFloor"
+floor.Parent = workspace
+local down = workspace:Raycast(Vector3.new(50, 10, 50), Vector3.new(0, -20, 0))
+print("ray", typeof(down), down.Instance.Name, down.Position.Y, down.Normal.Y, down.Distance, down.Material.Name)
+local params = RaycastParams.new()
+params.FilterDescendantsInstances = { floor }
+print("ray filtered", workspace:Raycast(Vector3.new(50, 10, 50), Vector3.new(0, -20, 0), params))
+params.FilterType = Enum.RaycastFilterType.Include
+print("ray include", workspace:Raycast(Vector3.new(50, 10, 50), Vector3.new(0, -20, 0), params).Instance.Name)
+print("ray short", workspace:Raycast(Vector3.new(50, 10, 50), Vector3.new(0, -5, 0)))
+local hit, pos = workspace:FindPartOnRay(Ray.new(Vector3.new(50, 10, 50), Vector3.new(0, -20, 0)))
+print("old ray", hit.Name, pos.Y)
+print("in radius", #workspace:GetPartBoundsInRadius(Vector3.new(50, 1.5, 50), 1.2), #workspace:GetPartBoundsInRadius(Vector3.new(50, 3, 50), 1))
+print("in box", workspace:GetPartBoundsInBox(CFrame.new(54, 0, 54), Vector3.new(2, 2, 2))[1].Name)
 `,
 );
 script(top.Workspace, "Script", "Spin", `while true do end`);
@@ -322,6 +346,13 @@ const expectations = [
   "print: message user 1",
   "print: physics PhysicalProperties 2 1",
   "print: enum alias true GothamMedium",
+  "print: ray RaycastResult RayFloor 0.5 1 9.5 Plastic",
+  "print: ray filtered nil",
+  "print: ray include RayFloor",
+  "print: ray short nil",
+  "print: old ray RayFloor 0.5",
+  "print: in radius 1 0",
+  "print: in box RayFloor",
   "print: character added Player1 100 HumanoidRootPart true",
   "print: delta 5, -3",
   "print: health 70",
@@ -390,5 +421,13 @@ for (let s = walk(landed, [0, 0], 1, true), i = 0; i < 60; i++) {
 }
 assert.ok(peak > 6 && peak < 8.5, `jumps about JumpHeight (${peak.toFixed(2)})`);
 assert.ok(obbOverlap(obbOf("leg", at(0, 1, 0), [1, 2.1, 1]), world[0]), "a foot on the floor touches it");
+
+const near = (a, b) => a.every((n, i) => Math.abs(n - b[i]) < 1e-6);
+const standing = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 3, 0, 1];
+assert.ok(near(r6LimbMatrix(standing, "Left Leg", 0).slice(12, 15), [-0.5, 1, 0]), "rest pose");
+assert.ok(near(r6LimbMatrix(standing, "Left Leg", Math.PI / 2).slice(12, 15), [-0.5, 2, -1]), "a leg swings forward about the hip");
+const walking = r6Angles({ time: 0, phase: Math.PI / 2, walk: 1, airborne: false });
+assert.ok(walking["Left Leg"] > 0 && walking["Right Leg"] < 0 && walking["Left Arm"] < 0, "arms and legs swing in opposition");
+assert.ok(r6Angles({ time: 0, phase: 0, walk: 0, airborne: true })["Left Arm"] > 2, "arms up in the air");
 
 console.log(`play mode: ${expectations.length} checks passed, character controller ok`);

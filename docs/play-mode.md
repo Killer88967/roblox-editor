@@ -60,11 +60,16 @@ A script that runs for 5 seconds without yielding is stopped with Roblox's timeo
   `JumpPower` with `UseJumpPower`), with gravity, ledges up to 2 studs, and sliding along
   walls (parts with `CanCollide`, including invisible ones). On touch screens there's a
   thumbstick and a Jump button. `Humanoid.MoveDirection`, `Running` and `Jumping` are kept
-  up to date.
+  up to date. The R6 limbs animate: a walk cycle that follows the distance walked, arms up
+  while jumping or falling, and a slight idle sway.
 - **Touched / TouchEnded** fire between the character's parts and parts with `CanTouch`.
 - **Health**: setting `Humanoid.Health` fires `HealthChanged`, and `Died` once at 0;
   falling below -500 kills. The character respawns after 5 seconds (`CharacterRemoving`,
   then a new character with `CharacterAdded`).
+- **Raycasts**: `workspace:Raycast` with `RaycastParams` (Exclude/Include filters,
+  `RespectCanCollide`, `CanQuery`), the old `FindPartOnRay*` functions, and
+  `GetPartBoundsInBox` / `GetPartBoundsInRadius` / `GetPartsInPart` with `OverlapParams`.
+  Parts are tested as oriented boxes (balls and wedges too).
 - **Camera**: follows the character (drag to orbit, scroll/pinch to zoom) and writes its
   CFrame back to `workspace.CurrentCamera`. Zooming all the way in (or
   `CameraMode = LockFirstPerson`) is first person: your own character is hidden and turns
@@ -80,7 +85,7 @@ A script that runs for 5 seconds without yielding is stopped with Roblox's timeo
 ## Not yet
 
 Real physics (unanchored parts don't fall; the character is moved by a simple controller,
-not simulated), raycasts, animations, sounds, BillboardGui and SurfaceGui, HTTP requests,
+not simulated), Blockcast/Spherecast, animations, sounds, BillboardGui and SurfaceGui, HTTP requests,
 `require(assetId)`, and more than one player.
 
 ## How it works

@@ -12,6 +12,9 @@ import {
   GRAVITY,
   obbOf,
   obbOverlap,
+  r6Angles,
+  r6LimbMatrix,
+  R6_LIMBS,
   rootMatrix,
   stepCharacter,
   type CharacterState,
@@ -136,6 +139,9 @@ type ClientState = {
   time: number;
   touching: Set<string>;
   running: boolean;
+  /** Walk cycle phase and how much of a walk (0..1) the limbs are doing. */
+  phase: number;
+  walk: number;
   moveDir: string;
   cameraMode: "follow" | "script" | null;
   target: THREE.Vector3 | null;
@@ -231,6 +237,8 @@ export function PlayController() {
       time: 0,
       touching: new Set(),
       running: false,
+      phase: 0,
+      walk: 0,
       moveDir: "",
       cameraMode: null,
       target: null,
@@ -367,8 +375,21 @@ export function PlayController() {
             });
           }
 
-          // Move every part of the character by how much the root moved.
-          const next = new THREE.Matrix4().fromArray(rootMatrix(s.move));
+          // Animation: the walk cycle follows the distance walked; arms up in the air.
+          const nextRoot = rootMatrix(s.move);
+          const stepped = Math.hypot(nextRoot[12] - rootM[12], nextRoot[14] - rootM[14]);
+          s.phase += stepped * 0.55;
+          const target = Math.min(1, stepped / Math.max(dt * walkSpeed, 1e-6));
+          s.walk += (target - s.walk) * Math.min(1, dt * 10);
+          const angles = r6Angles({
+            time: s.time,
+            phase: s.phase,
+            walk: s.walk,
+            airborne: !s.move.grounded && Math.abs(s.move.vy) > 1,
+          });
+
+          // Move every part of the character by how much the root moved; R6 limbs are posed.
+          const next = new THREE.Matrix4().fromArray(nextRoot);
           const prev = new THREE.Matrix4().fromArray(rootM);
           const changed = next.elements.some((n, i) => Math.abs(n - rootM[i]) > 1e-5);
           const limbs: Obb[] = [];
@@ -378,11 +399,17 @@ export function PlayController() {
             if (!part) continue;
             const m = id === root ? rootM : matrixOf(editor.property(id, "CFrame"));
             if (!m) continue;
-            const moved = changed
-              ? deltaM.clone().multiply(new THREE.Matrix4().fromArray(m)).elements
-              : m;
-            if (changed)
+            const name = nodes.get(id)?.name ?? "";
+            const posed =
+              nodes.get(id)?.parent === character && R6_LIMBS.has(name)
+                ? r6LimbMatrix(nextRoot, name, angles[name] ?? 0)
+                : null;
+            const moved =
+              posed ??
+              (changed ? deltaM.clone().multiply(new THREE.Matrix4().fromArray(m)).elements : m);
+            if (moved.some((n, i) => Math.abs(n - m[i]) > 1e-4)) {
               ops.push({ type: "setProperty", target: id, key: "CFrame", value: cframeOf(moved) });
+            }
             const size = part.size;
             limbs.push(obbOf(id, moved, [size[0] + 0.1, size[1] + 0.1, size[2] + 0.1]));
           }

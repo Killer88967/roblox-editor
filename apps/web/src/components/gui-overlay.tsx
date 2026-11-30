@@ -7,6 +7,7 @@ import { assetIdOf, assetUrl } from "@/lib/asset-id";
 import { ScaleType, TextXAlignment, TextYAlignment } from "@/lib/gui/enums";
 import {
   absoluteRects,
+  layoutBillboards,
   layoutScreens,
   type Doc,
   type GuiElement,
@@ -15,6 +16,7 @@ import {
 } from "@/lib/gui/layout";
 import { color, num, rgba, type Props } from "@/lib/gui/props";
 import { parseRichText } from "@/lib/gui/text";
+import { registerBillboard } from "@/lib/gui/billboards";
 import type { NodeInfo, PropertyInfo, Value } from "@/lib/types";
 
 /** Properties per node object; a node gets a new object whenever it changes. */
@@ -500,6 +502,20 @@ export function GuiOverlay() {
     [doc, container, size, visible, fonts],
   );
 
+  // BillboardGuis in the world (name tags…) and the player's adorned ones; placed over the
+  // 3D view each frame by the canvas (lib/gui/billboards.ts).
+  const workspace = useMemo(() => {
+    for (const c of doc.nodes.get(rootId ?? "")?.children ?? []) {
+      if (doc.nodes.get(c)?.class === "Workspace") return c;
+    }
+    return undefined;
+  }, [doc, rootId]);
+  const billboards = useMemo(
+    () => (visible ? layoutBillboards(doc, [workspace, container]) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [doc, workspace, container, visible, fonts],
+  );
+
   // Tell scripts where things ended up (AbsoluteSize/AbsolutePosition, ViewportSize).
   useEffect(() => {
     setPlayViewport(size.w, size.h);
@@ -607,6 +623,21 @@ export function GuiOverlay() {
 
   return (
     <div ref={ref} className="pointer-events-none absolute inset-0 overflow-hidden">
+      <div className="absolute inset-0" style={{ zIndex: 0 }}>
+        {billboards.map((b) => (
+          <div
+            key={b.id}
+            ref={(el) => registerBillboard(b, el)}
+            className="absolute left-0 top-0"
+            style={{ width: b.w, height: b.h, transformOrigin: "0 0", display: "none" }}
+            data-gui-billboard={b.name}
+          >
+            {b.elements.map((el) => (
+              <Element key={el.id} el={el} ctx={ctx} />
+            ))}
+          </div>
+        ))}
+      </div>
       {screens.map((s) => (
         <div
           key={s.id}

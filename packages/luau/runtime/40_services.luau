@@ -73,8 +73,55 @@ end)
 -- Workspace, Camera, Lighting
 
 local WS = registry(methods, "Workspace")
-function WS:Raycast()
-	return nil
+
+-- Raycasts and overlap queries: the host tests parts as oriented boxes.
+local function vec(v, what)
+	if rt.typeof(v) ~= "Vector3" then
+		error("Unable to cast " .. rt.typeof(v) .. " to Vector3" .. (what and (" (" .. what .. ")") or ""), 3)
+	end
+	return { v.X, v.Y, v.Z }
+end
+local function filterOf(params, list, include)
+	local f = {}
+	local instances = list
+	if params ~= nil then
+		instances = params.FilterDescendantsInstances
+		include = params.FilterType ~= nil and params.FilterType.Name == "Include"
+		f.respectCanCollide = params.RespectCanCollide == true
+		if (params.MaxParts or 0) > 0 then
+			f.max = params.MaxParts
+		end
+	end
+	local ids = {}
+	for _, inst in instances or {} do
+		if rt.typeof(inst) == "Instance" then
+			table.insert(ids, idOf(inst))
+		end
+	end
+	if #ids > 0 then
+		f.ids = ids
+	end
+	f.include = include == true
+	return f
+end
+local function result(hit)
+	if not hit then
+		return nil
+	end
+	local part = rt.fromWire(hit.i)
+	local ok, material = pcall(function()
+		return part.Material
+	end)
+	return rt.raycastResult({
+		Instance = part,
+		Position = v3(hit.p[1], hit.p[2], hit.p[3]),
+		Normal = v3(hit.n[1], hit.n[2], hit.n[3]),
+		Distance = hit.d,
+		Material = if ok then material else rt.enumItem("Material", "Plastic"),
+	})
+end
+function WS:Raycast(origin, direction, params)
+	return result(host("raycast", vec(origin, "origin"), vec(direction, "direction"), filterOf(params)))
 end
 function WS:Blockcast()
 	return nil
@@ -85,20 +132,54 @@ end
 function WS:Shapecast()
 	return nil
 end
-function WS:GetPartBoundsInBox()
-	return {}
+local function cframeMatrix(cf)
+	if rt.typeof(cf) ~= "CFrame" then
+		error("Unable to cast " .. rt.typeof(cf) .. " to CFrame", 3)
+	end
+	local w = rt.toWire(cf).v
+	local p, r = w.position, w.orientation
+	return { r[1][1], r[2][1], r[3][1], 0, r[1][2], r[2][2], r[3][2], 0, r[1][3], r[2][3], r[3][3], 0, p[1], p[2], p[3], 1 }
 end
-function WS:GetPartBoundsInRadius()
-	return {}
+local function parts(list)
+	local out = {}
+	for i, w in list or {} do
+		out[i] = rt.fromWire(w)
+	end
+	return out
 end
-function WS:GetPartsInPart()
-	return {}
+function WS:GetPartBoundsInBox(cframe, size, params)
+	return parts(host("overlap", { box = { m = cframeMatrix(cframe), size = vec(size, "size") } }, filterOf(params)))
 end
-function WS:FindPartOnRay()
-	return nil, v3(0, 0, 0), v3(0, 1, 0)
+function WS:GetPartBoundsInRadius(position, radius, params)
+	return parts(host("overlap", { sphere = { c = vec(position, "position"), r = tonumber(radius) or 0 } }, filterOf(params)))
 end
-WS.FindPartOnRayWithIgnoreList = WS.FindPartOnRay
-WS.FindPartOnRayWithWhitelist = WS.FindPartOnRay
+function WS:GetPartsInPart(part, params)
+	if rt.typeof(part) ~= "Instance" or not part:IsA("BasePart") then
+		error("Unable to cast value to Object", 2)
+	end
+	return parts(host("overlap", { part = idOf(part) }, filterOf(params)))
+end
+-- The old ray API: the ray's direction is its length; misses return the ray's end.
+local function findPartOnRay(ray, list, include)
+	if rt.typeof(ray) ~= "Ray" then
+		error("Unable to cast " .. rt.typeof(ray) .. " to Ray", 3)
+	end
+	local origin, direction = ray.Origin, ray.Direction
+	local hit = result(host("raycast", vec(origin), vec(direction), filterOf(nil, list, include)))
+	if hit then
+		return hit.Instance, hit.Position, hit.Normal, hit.Material
+	end
+	return nil, origin + direction, v3(0, 0, 0), rt.enumItem("Material", "Air")
+end
+function WS:FindPartOnRay(ray, ignore)
+	return findPartOnRay(ray, if ignore then { ignore } else nil, false)
+end
+function WS:FindPartOnRayWithIgnoreList(ray, list)
+	return findPartOnRay(ray, list, false)
+end
+function WS:FindPartOnRayWithWhitelist(ray, list)
+	return findPartOnRay(ray, list, true)
+end
 function WS:GetServerTimeNow()
 	return rt.unixNow()
 end

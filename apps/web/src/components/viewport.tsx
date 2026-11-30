@@ -8,6 +8,7 @@ import { useEditor } from "@/stores/editor";
 import { afterEvent, playSession } from "@/stores/play";
 import { PlayController } from "./play-controller";
 import { controls as playControls } from "@/lib/play/controls";
+import { updateBillboards } from "@/lib/gui/billboards";
 import { TouchControls } from "./touch-controls";
 import { viewportApi } from "@/lib/viewport-api";
 import { materialLook } from "@/lib/materials";
@@ -275,6 +276,15 @@ function LocalVisibility() {
       if (g) g.visible = false;
     }
     hidden.current = now;
+  });
+  return null;
+}
+
+/** Moves the BillboardGuis drawn over the view to follow their parts and the camera. */
+function BillboardTracker() {
+  useFrame((state) => {
+    const { nodes, parts } = useEditor.getState();
+    updateBillboards(state.camera, state.size, nodes, parts);
   });
   return null;
 }
@@ -753,6 +763,7 @@ export function Viewport() {
         <ThumbnailCapture />
         <PlayController />
         <LocalVisibility />
+        <BillboardTracker />
       </Canvas>
       <GuiOverlay />
       {playing && coarse && <TouchControls />}
