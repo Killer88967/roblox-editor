@@ -1009,6 +1009,12 @@ function enumMethods:FromValue(value)
 	return rawget(self, "_byValue")[value]
 end
 
+local enumAliases = {
+	KeyCode = { Unknown = "None" },
+	Font = { GothamSemibold = "GothamMedium" },
+	RaycastFilterType = { Blacklist = "Exclude", Whitelist = "Include" },
+}
+
 --- The Enum.<name> table, or nil if there's no such enum.
 function rt.getEnum(name: string)
 	local e = enums[name]
@@ -1026,6 +1032,13 @@ function rt.getEnum(name: string)
 		rawget(e, "_items")[entry.name] = item
 		rawget(e, "_byValue")[entry.value] = rawget(e, "_byValue")[entry.value] or item
 		table.insert(rawget(e, "_list"), item)
+	end
+	-- Old names that still work in Roblox, for the same item (not listed by GetEnumItems).
+	for alias, target in enumAliases[name] or {} do
+		local item = rawget(e, "_items")[target]
+		if item and not rawget(e, "_items")[alias] then
+			rawget(e, "_items")[alias] = item
+		end
 	end
 	enums[name] = e
 	return e

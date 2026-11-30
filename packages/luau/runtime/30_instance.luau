@@ -1058,6 +1058,10 @@ function SND:Resume()
 end
 
 local HUM = registry(methods, "Humanoid")
+registry(getters, "Humanoid").RootPart = function(self)
+	local character = self.Parent
+	return character and character:FindFirstChild("HumanoidRootPart")
+end
 function HUM:TakeDamage(amount)
 	local health = math.max(self.Health - amount, 0)
 	self.Health = health
@@ -1071,8 +1075,29 @@ function HUM:ChangeState() end
 function HUM:GetState()
 	return rt.enumItem("HumanoidStateType", "Running")
 end
-function HUM:EquipTool() end
-function HUM:UnequipTools() end
+function HUM:EquipTool(tool)
+	local character = self.Parent
+	if not character or rt.typeof(tool) ~= "Instance" or not tool:IsA("Tool") then
+		return
+	end
+	self:UnequipTools()
+	tool.Parent = character
+	rt.fireEvent(idOf(tool), "Equipped", rt.localPlayer and rt.localPlayer:GetMouse())
+end
+function HUM:UnequipTools()
+	local character = self.Parent
+	local player = character and rt.localPlayer and rt.localPlayer.Character == character and rt.localPlayer
+	local backpack = player and player:FindFirstChildOfClass("Backpack")
+	if not character or not backpack then
+		return
+	end
+	for _, child in character:GetChildren() do
+		if child:IsA("Tool") then
+			child.Parent = backpack
+			rt.fireEvent(idOf(child), "Unequipped")
+		end
+	end
+end
 
 -- Animations don't play (no characters), but scripts can set them up.
 local function animationTrack(animation)
