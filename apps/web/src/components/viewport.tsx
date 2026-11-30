@@ -1,12 +1,13 @@
 "use client";
 
-import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
+import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Bounds, Edges, OrbitControls, TransformControls } from "@react-three/drei";
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import * as THREE from "three";
 import { useEditor } from "@/stores/editor";
 import { afterEvent, playSession } from "@/stores/play";
 import { PlayController } from "./play-controller";
+import { controls as playControls } from "@/lib/play/controls";
 import { TouchControls } from "./touch-controls";
 import { viewportApi } from "@/lib/viewport-api";
 import { materialLook } from "@/lib/materials";
@@ -257,6 +258,25 @@ function Decals({ part }: { part: RenderPart }) {
       ))}
     </>
   );
+}
+
+/** Hides the local player's own parts while playing in first person. */
+function LocalVisibility() {
+  const hidden = useRef(new Set<string>());
+  useFrame(() => {
+    const now = playControls.localHidden;
+    if (now === hidden.current) return;
+    for (const id of hidden.current) {
+      const g = groups.get(id);
+      if (g && !now.has(id)) g.visible = true;
+    }
+    for (const id of now) {
+      const g = groups.get(id);
+      if (g) g.visible = false;
+    }
+    hidden.current = now;
+  });
+  return null;
 }
 
 /** Lets cloud saves grab a small preview image of the current view. */
@@ -732,6 +752,7 @@ export function Viewport() {
         <BoxSelect onRect={setRect} />
         <ThumbnailCapture />
         <PlayController />
+        <LocalVisibility />
       </Canvas>
       <GuiOverlay />
       {playing && coarse && <TouchControls />}

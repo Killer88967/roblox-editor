@@ -5,7 +5,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { useEditor } from "@/stores/editor";
 import { playSession } from "@/stores/play";
-import { jumpHeld, moveInput } from "@/lib/play/controls";
+import { controls, jumpHeld, lockPointer, moveInput } from "@/lib/play/controls";
 import {
   aabbOf,
   cameraRelative,
@@ -28,6 +28,11 @@ import type { NodeInfo, RenderPart, Value } from "@/lib/types";
  */
 
 const CAMERA_SCRIPTABLE = 6;
+/** Player.CameraMode: LockFirstPerson. */
+const LOCK_FIRST_PERSON = 1;
+/** UserInputService.MouseBehavior: LockCenter, LockCurrentPosition. */
+const MOUSE_LOCKED = new Set([1, 2]);
+const SHOULDER = 1.75;
 const CAMERA_FIXED = 0;
 const RESPAWN_TIME = 5;
 const FALLEN_HEIGHT = -500;
@@ -142,6 +147,7 @@ export function PlayController() {
   const playing = useEditor((s) => s.playing);
   const get = useThree((s) => s.get);
   const st = useRef<ClientState | null>(null);
+  const wantLock = useRef(false);
 
   // The editor camera comes back as it was when play mode ends.
   useEffect(() => {
@@ -168,7 +174,35 @@ export function PlayController() {
     orbit.minDistance = 0.5;
     orbit.maxDistance = 128;
     st.current = null;
+
+    // Mouse look while the pointer is locked (shift-lock, or a script's LockCenter).
+    const canvas = get().gl.domElement;
+    controls.canvas = canvas;
+    const onMove = (e: MouseEvent) => {
+      if (document.pointerLockElement !== canvas) return;
+      controls.look[0] += e.movementX;
+      controls.look[1] += e.movementY;
+      const r = canvas.getBoundingClientRect();
+      playSession()?.mouse(r.width / 2, r.height / 2, e.movementX, e.movementY);
+    };
+    // A script asked for LockCenter: the next click on the view locks the pointer.
+    const onDown = () => {
+      if (wantLock.current) lockPointer(true);
+    };
+    const onLockChange = () => {
+      if (document.pointerLockElement !== canvas) controls.shiftLock = false;
+    };
+    document.addEventListener("mousemove", onMove);
+    canvas.addEventListener("pointerdown", onDown);
+    document.addEventListener("pointerlockchange", onLockChange);
     return () => {
+      document.removeEventListener("mousemove", onMove);
+      canvas.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("pointerlockchange", onLockChange);
+      lockPointer(false);
+      controls.shiftLock = false;
+      controls.localHidden = new Set();
+      controls.canvas = null;
       camera.position.copy(saved.pos);
       camera.quaternion.copy(saved.quat);
       camera.fov = saved.fov;
@@ -216,6 +250,25 @@ export function PlayController() {
       }
       return f;
     };
+
+    // Camera settings: the player's own (scripts can change them), else StarterPlayer's.
+    const starterPlayer = nodes
+      .get(rootId)
+      ?.children.find((id) => nodes.get(id)?.class === "StarterPlayer");
+    const setting = (key: string) =>
+      (editor.property(session.player, key) as Value | undefined) ??
+      (starterPlayer ? (editor.property(starterPlayer, key) as Value | undefined) : undefined);
+    const lockFirstPerson = numberOf(setting("CameraMode"), 0) === LOCK_FIRST_PERSON;
+    orbit.minDistance = Math.max(0.5, numberOf(setting("CameraMinZoomDistance"), 0.5));
+    orbit.maxDistance = lockFirstPerson
+      ? 0.5
+      : Math.max(orbit.minDistance, numberOf(setting("CameraMaxZoomDistance"), 128));
+    const firstPerson =
+      lockFirstPerson ||
+      (s.cameraMode === "follow" && camera.position.distanceTo(orbit.target) < 1.2);
+    const look = new THREE.Vector3();
+    camera.getWorldDirection(look);
+    const cameraYaw = Math.atan2(-look.x, -look.z);
 
     // --- Character ---------------------------------------------------------------------
     const character = refOf(editor.property(session.player, "Character"));
@@ -270,8 +323,6 @@ export function PlayController() {
           const jumpVelocity = usePower
             ? numberOf(editor.property(humanoid, "JumpPower"), 50)
             : Math.sqrt(2 * GRAVITY * numberOf(editor.property(humanoid, "JumpHeight"), 7.2));
-          const look = new THREE.Vector3();
-          camera.getWorldDirection(look);
           const move = cameraRelative(moveInput(), [look.x, look.y, look.z]);
 
           // Nearby solid parts, as boxes.
@@ -295,6 +346,8 @@ export function PlayController() {
           const wasGrounded = s.move.grounded;
           const jump = jumpHeld() && wasGrounded;
           s.move = stepCharacter(s.move, { move, jump, walkSpeed, jumpVelocity }, world, dt);
+          // Shift-lock and first person: the character faces where the camera looks.
+          if (controls.shiftLock || firstPerson) s.move.yaw = cameraYaw;
           if (jump) session.fire(humanoid, "Jumping", [true]);
 
           const running = Math.hypot(move[0], move[1]) > 0.05 && s.move.grounded;
@@ -369,6 +422,11 @@ export function PlayController() {
         }
         rootPos = new THREE.Vector3(...s.move.pos);
       }
+      controls.localHidden = firstPerson
+        ? new Set(inside.filter((id) => parts.has(id)))
+        : controls.localHidden.size
+          ? new Set()
+          : controls.localHidden;
     }
 
     // --- Camera ------------------------------------------------------------------------
@@ -397,6 +455,10 @@ export function PlayController() {
         orbit.enabled = true;
         if (rootPos) {
           const target = rootPos.clone().add(new THREE.Vector3(0, 1.5, 0));
+          if (controls.shiftLock && !firstPerson) {
+            // Over the right shoulder.
+            target.add(new THREE.Vector3(-look.z, 0, look.x).normalize().multiplyScalar(SHOULDER));
+          }
           if (s.cameraMode !== "follow" || !s.target) {
             // Start behind the character, a little above.
             const yaw = s.move.yaw;
@@ -409,6 +471,14 @@ export function PlayController() {
           orbit.target.copy(target);
           s.target = target;
           s.cameraMode = "follow";
+          const [lx, ly] = controls.look;
+          if (lx || ly) {
+            const sph = new THREE.Spherical().setFromVector3(camera.position.clone().sub(target));
+            sph.theta -= lx * 0.004;
+            sph.phi = Math.min(Math.PI - 0.05, Math.max(0.05, sph.phi - ly * 0.004));
+            camera.position.copy(target).add(new THREE.Vector3().setFromSpherical(sph));
+            controls.look = [0, 0];
+          }
           orbit.update();
         }
         // Scripts read the camera (LookVector for movement, etc.).
@@ -430,6 +500,16 @@ export function PlayController() {
         }
       }
     }
+
+    // UserInputService.MouseBehavior = LockCenter: lock on the next click; unlock when done.
+    const uis = nodes
+      .get(rootId)
+      ?.children.find((id) => nodes.get(id)?.class === "UserInputService");
+    const scriptLock = uis
+      ? MOUSE_LOCKED.has(numberOf(editor.property(uis, "MouseBehavior"), 0))
+      : false;
+    wantLock.current = scriptLock || controls.shiftLock;
+    if (!wantLock.current && document.pointerLockElement === controls.canvas) lockPointer(false);
 
     session.host.write(ops);
   });

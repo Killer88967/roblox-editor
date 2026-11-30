@@ -375,8 +375,9 @@ end
 function UIS:GetMouseLocation()
 	return rt.mousePosition
 end
+rt.mouseDelta = v2(0, 0)
 function UIS:GetMouseDelta()
-	return v2(0, 0)
+	return rt.mouseDelta
 end
 function UIS:GetFocusedTextBox()
 	return nil
@@ -443,8 +444,12 @@ do
 	getter("UserInputService", key, fn)
 end
 for _, key in { "MouseBehavior", "MouseIconEnabled", "ModalEnabled", "MouseDeltaSensitivity" } do
-	setter("UserInputService", key, function(_, _, value)
+	setter("UserInputService", key, function(_, d, value)
 		uisState[key] = value
+		-- The client locks the pointer for LockCenter (it reads the property).
+		if key == "MouseBehavior" and rt.typeof(value) == "EnumItem" then
+			pcall(host, "set", d.id, key, rt.toWire(value))
+		end
 	end)
 end
 

@@ -265,6 +265,11 @@ assert.ok(buy, "StarterGui was copied into PlayerGui");
 send({ op: "gui", id: buy, event: "MouseButton1Click" });
 for (let i = 0; i < 30; i++) send({ op: "step", dt: 1 / 60 });
 send({ op: "input", state: "Begin", type: "Keyboard", key: "W" });
+// Pointer lock: mouse deltas reach GetMouseDelta, and LockCenter is visible to the client.
+send({ op: "mouse", x: 640, y: 360, dx: 5, dy: -3 });
+send({ op: "eval", source: `local uis = game:GetService("UserInputService") print("delta", uis:GetMouseDelta()) uis.MouseBehavior = Enum.MouseBehavior.LockCenter` });
+const uisId = host.descendants(editor.rootId()).find((id) => host.node(id)?.class === "UserInputService");
+assert.equal(editor.property(uisId, "MouseBehavior")?.value, 1, "MouseBehavior is mirrored for the client");
 // Damage, death and a respawn (what the client controller does after RespawnTime).
 send({ op: "eval", source: `local h = workspace.Player1.Humanoid h:TakeDamage(30) h.Health = 0 h.Health = 0` });
 const firstCharacter = host.descendants(editor.rootId()).find((id) => host.node(id)?.class === "Model" && host.node(id)?.name === "Player1");
@@ -318,6 +323,7 @@ const expectations = [
   "print: physics PhysicalProperties 2 1",
   "print: enum alias true GothamMedium",
   "print: character added Player1 100 HumanoidRootPart true",
+  "print: delta 5, -3",
   "print: health 70",
   "print: died 0",
   "print: removing Player1",
