@@ -22,6 +22,7 @@ import {
   type V3,
 } from "@/lib/play/physics";
 import type { NodeInfo, RenderPart, Value } from "@/lib/types";
+import { PhysicsWorld, type WorldPart } from "@/lib/play/world";
 
 /**
  * Play mode's client, like Roblox's player scripts: walks the character with WASD/arrows
@@ -36,6 +37,34 @@ const LOCK_FIRST_PERSON = 1;
 /** UserInputService.MouseBehavior: LockCenter, LockCurrentPosition. */
 const MOUSE_LOCKED = new Set([1, 2]);
 const SHOULDER = 1.75;
+/** Joints that weld parts into one assembly. */
+const JOINTS = new Set([
+  "Weld",
+  "WeldConstraint",
+  "ManualWeld",
+  "Motor6D",
+  "Motor",
+  "Snap",
+  "Glue",
+  "ManualGlue",
+  "Rotate",
+  "RotateP",
+  "RotateV",
+]);
+/** How often the physics world checks for new, removed or (un)anchored parts. */
+const SCAN_INTERVAL = 0.5;
+
+type Physics = {
+  world: PhysicsWorld | null;
+  signature: string;
+  nextScan: number;
+  /** Render data last seen per anchored root (a new object means a script moved it). */
+  kinematic: Map<string, RenderPart>;
+  /** CFrames we wrote per moving part (anything else means a script teleported it). */
+  written: Map<string, number[]>;
+  /** AssemblyLinearVelocity last seen per moving root. */
+  velocity: Map<string, string>;
+};
 const CAMERA_FIXED = 0;
 const RESPAWN_TIME = 5;
 const FALLEN_HEIGHT = -500;
@@ -149,11 +178,62 @@ type ClientState = {
   flags: Map<string, { collide: boolean; touch: boolean }>;
 };
 
+/** Rebuilds the physics world when parts were added, removed, (un)anchored or re-welded. */
+function scanWorld(
+  ph: Physics,
+  editor: { property(id: string, key: string): unknown },
+  nodes: Map<string, NodeInfo>,
+  parts: Map<string, RenderPart>,
+  own: Set<string>,
+) {
+  const list: WorldPart[] = [];
+  const sig: string[] = [];
+  for (const p of parts.values()) {
+    if (own.has(p.id)) continue;
+    const anchored = boolOf(editor.property(p.id, "Anchored"), false);
+    const canCollide = boolOf(editor.property(p.id, "CanCollide"), true);
+    const canTouch = boolOf(editor.property(p.id, "CanTouch"), true);
+    const custom = editor.property(p.id, "CustomPhysicalProperties") as Value | undefined;
+    const phys = custom?.type === "PhysicalProperties" ? custom.value : null;
+    list.push({
+      id: p.id,
+      shape: p.shape,
+      size: p.size,
+      matrix: p.matrix,
+      anchored,
+      canCollide,
+      canTouch,
+      density: phys?.density ?? 0.7,
+      friction: phys?.friction ?? 0.3,
+      elasticity: phys?.elasticity ?? 0,
+    });
+    sig.push(`${p.id}${anchored ? "a" : ""}${canCollide ? "c" : ""}${p.shape}${p.size.join(",")}`);
+  }
+  const joints: [string, string][] = [];
+  for (const [id, n] of nodes) {
+    if (!JOINTS.has(n.class)) continue;
+    if (n.class === "WeldConstraint" && !boolOf(editor.property(id, "Enabled"), true)) continue;
+    const a = refOf(editor.property(id, "Part0"));
+    const b = refOf(editor.property(id, "Part1"));
+    if (a && b) {
+      joints.push([a, b]);
+      sig.push(`j${a}${b}`);
+    }
+  }
+  const signature = sig.join("|");
+  if (signature === ph.signature || !ph.world) return;
+  ph.signature = signature;
+  ph.world.build(list, joints);
+  ph.kinematic.clear();
+  ph.written.clear();
+}
+
 export function PlayController() {
   const playing = useEditor((s) => s.playing);
   const get = useThree((s) => s.get);
   const st = useRef<ClientState | null>(null);
   const wantLock = useRef(false);
+  const physics = useRef<Physics | null>(null);
 
   // The editor camera comes back as it was when play mode ends.
   useEffect(() => {
@@ -181,6 +261,24 @@ export function PlayController() {
     orbit.maxDistance = 128;
     st.current = null;
 
+    // Physics loads on first play (Rapier is only downloaded for play mode).
+    const ph: Physics = {
+      world: null,
+      signature: "",
+      nextScan: 0,
+      kinematic: new Map(),
+      written: new Map(),
+      velocity: new Map(),
+    };
+    physics.current = ph;
+    let disposed = false;
+    PhysicsWorld.create()
+      .then((world) => {
+        if (disposed) world.dispose();
+        else ph.world = world;
+      })
+      .catch((e) => console.warn("Physics unavailable:", e));
+
     // Mouse look while the pointer is locked (shift-lock, or a script's LockCenter).
     const canvas = get().gl.domElement;
     controls.canvas = canvas;
@@ -205,6 +303,9 @@ export function PlayController() {
       document.removeEventListener("mousemove", onMove);
       canvas.removeEventListener("pointerdown", onDown);
       document.removeEventListener("pointerlockchange", onLockChange);
+      disposed = true;
+      ph.world?.dispose();
+      physics.current = null;
       lockPointer(false);
       controls.shiftLock = false;
       controls.localHidden = new Set();
@@ -278,8 +379,55 @@ export function PlayController() {
     camera.getWorldDirection(look);
     const cameraYaw = Math.atan2(-look.x, -look.z);
 
-    // --- Character ---------------------------------------------------------------------
+    // --- Physics -----------------------------------------------------------------------
     const character = refOf(editor.property(session.player, "Character"));
+    const ph = physics.current;
+    if (ph?.world) {
+      const ownParts = new Set(character ? descendants(nodes, character) : []);
+      if (s.time >= ph.nextScan) {
+        ph.nextScan = s.time + SCAN_INTERVAL;
+        scanWorld(ph, editor, nodes, parts, ownParts);
+      }
+      const world = ph.world;
+      for (const root of world.kinematicRoots()) {
+        const p = parts.get(root);
+        if (p && ph.kinematic.get(root) !== p) {
+          ph.kinematic.set(root, p);
+          world.moveKinematic(root, p.matrix);
+        }
+      }
+      for (const root of world.dynamicRoots()) {
+        const now = matrixOf(editor.property(root, "CFrame"));
+        const mine = ph.written.get(root);
+        if (now && mine && now.some((n, i) => Math.abs(n - mine[i]) > 1e-3)) {
+          world.teleport(root, now);
+        }
+        const v = editor.property(root, "AssemblyLinearVelocity") as Value | undefined;
+        if (v?.type === "Vector3") {
+          const key = v.value.join(",");
+          if (ph.velocity.has(root) && ph.velocity.get(root) !== key)
+            world.setVelocity(root, v.value);
+          ph.velocity.set(root, key);
+        }
+      }
+      const charRoot = character
+        ? descendants(nodes, character).find((id) => nodes.get(id)?.name === "HumanoidRootPart")
+        : undefined;
+      world.setCharacter(charRoot ? matrixOf(editor.property(charRoot, "CFrame")) : null);
+      const { moved, touches } = world.step(dt);
+      for (const [id, m] of moved) {
+        ops.push({ type: "setProperty", target: id, key: "CFrame", value: cframeOf(m) });
+        ph.written.set(id, m);
+      }
+      for (const t of touches) {
+        if (!nodes.has(t.a) || !nodes.has(t.b)) continue;
+        const event = t.started ? "Touched" : "TouchEnded";
+        session.fire(t.a, event, [session.host.wire(t.b)]);
+        session.fire(t.b, event, [session.host.wire(t.a)]);
+      }
+    }
+
+    // --- Character ---------------------------------------------------------------------
     const charNode = character ? nodes.get(character) : undefined;
     let rootPos: THREE.Vector3 | null = null;
     if (character && charNode) {

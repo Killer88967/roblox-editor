@@ -62,6 +62,12 @@ A script that runs for 5 seconds without yielding is stopped with Roblox's timeo
   thumbstick and a Jump button. `Humanoid.MoveDirection`, `Running` and `Jumping` are kept
   up to date. The R6 limbs animate: a walk cycle that follows the distance walked, arms up
   while jumping or falling, and a slight idle sway.
+- **Physics** (Rapier, loaded only for play mode): unanchored parts fall, tumble, stack and
+  get pushed by the character; parts joined by welds (Weld, WeldConstraint, Motor6D, …)
+  move as one assembly; anchored parts moved by scripts push things out of the way. Setting
+  a part's CFrame teleports it; setting `AssemblyLinearVelocity` launches it.
+  `CustomPhysicalProperties` sets density, friction and elasticity. Contacts between parts
+  fire `Touched` / `TouchEnded`.
 - **Touched / TouchEnded** fire between the character's parts and parts with `CanTouch`.
 - **Health**: setting `Humanoid.Health` fires `HealthChanged`, and `Died` once at 0;
   falling below -500 kills. The character respawns after 5 seconds (`CharacterRemoving`,
@@ -84,8 +90,8 @@ A script that runs for 5 seconds without yielding is stopped with Roblox's timeo
 
 ## Not yet
 
-Real physics (unanchored parts don't fall; the character is moved by a simple controller,
-not simulated), Blockcast/Spherecast, animations, sounds, BillboardGui and SurfaceGui, HTTP requests,
+Physics constraints other than welds (hinges, springs, ropes…), forces/movers
+(BodyVelocity, LinearVelocity…), terrain collisions, Blockcast/Spherecast, animations, sounds, BillboardGui and SurfaceGui, HTTP requests,
 `require(assetId)`, and more than one player.
 
 ## How it works

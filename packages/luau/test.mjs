@@ -14,6 +14,7 @@ import {
   r6LimbMatrix,
   stepCharacter,
 } from "../../apps/web/src/lib/play/physics.ts";
+import { PhysicsWorld } from "../../apps/web/src/lib/play/world.ts";
 
 const here = new URL(".", import.meta.url);
 // RBXE_WASM lets a local run swap in a different build of the WASM package.
@@ -430,4 +431,40 @@ const walking = r6Angles({ time: 0, phase: Math.PI / 2, walk: 1, airborne: false
 assert.ok(walking["Left Leg"] > 0 && walking["Right Leg"] < 0 && walking["Left Arm"] < 0, "arms and legs swing in opposition");
 assert.ok(r6Angles({ time: 0, phase: 0, walk: 0, airborne: true })["Left Arm"] > 2, "arms up in the air");
 
-console.log(`play mode: ${expectations.length} checks passed, character controller ok`);
+// --- Physics (Rapier) ---------------------------------------------------------------------
+
+const physicsWorld = await PhysicsWorld.create();
+const solid = (id, m, size, anchored = false, shape = "block") => ({
+  id,
+  shape,
+  size,
+  matrix: m,
+  anchored,
+  canCollide: true,
+  canTouch: true,
+  density: 0.7,
+  friction: 0.3,
+  elasticity: 0,
+});
+physicsWorld.build(
+  [
+    solid("floor", at(0, -0.5, 0), [100, 1, 100], true),
+    solid("box", at(0, 10, 0), [2, 2, 2]),
+    solid("a", at(10, 10, 0), [2, 1, 2]),
+    solid("b", at(12, 10, 0), [2, 1, 2]),
+  ],
+  [["a", "b"]],
+);
+const latest = {};
+const contacts = new Set();
+for (let i = 0; i < 180; i++) {
+  const { moved, touches } = physicsWorld.step(1 / 60);
+  for (const [id, m] of moved) latest[id] = m;
+  for (const t of touches) if (t.started) contacts.add([t.a, t.b].sort().join("-"));
+}
+assert.ok(Math.abs(latest.box[13] - 1) < 0.1, `an unanchored box falls and rests on the floor (${latest.box[13]})`);
+assert.ok(Math.abs(latest.b[12] - latest.a[12] - 2) < 1e-3, "welded parts move as one assembly");
+assert.ok(contacts.has("box-floor"), "contacts start Touched");
+physicsWorld.dispose();
+
+console.log(`play mode: ${expectations.length} checks passed, character controller and physics ok`);
