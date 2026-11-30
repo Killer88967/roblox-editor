@@ -189,6 +189,9 @@ function flushOutput() {
   usePlay.setState((s) => ({ output: [...s.output, ...lines].slice(-MAX_LINES) }));
 }
 
+/** Writes a line to the Output panel. */
+export const playLog = (kind: OutputKind, text: string) => log(kind, text);
+
 function log(kind: OutputKind, text: string) {
   pending.push({ id: nextLineId++, kind, text, time: clock() });
   // Bursts (a print in a loop) are shown once per frame; outside play, right away.

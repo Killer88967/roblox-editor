@@ -1095,7 +1095,11 @@ function PF:CreatePath()
 end
 
 local SS = registry(methods, "SoundService")
-function SS:PlayLocalSound() end
+function SS:PlayLocalSound(sound)
+	if rt.typeof(sound) == "Instance" and sound:IsA("Sound") then
+		sound:Play()
+	end
+end
 function SS:GetListener()
 	return rt.enumItem("ListenerType", "Camera"), nil
 end

@@ -1046,6 +1046,7 @@ function SND:Play()
 end
 function SND:Stop()
 	self.Playing = false
+	self.TimePosition = 0
 	rt.fireEvent(idOf(self), "Stopped", self.SoundId)
 end
 function SND:Pause()
