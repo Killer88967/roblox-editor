@@ -25,7 +25,21 @@ import {
   VerticalAlignment,
 } from "./enums";
 import { cssFont, type CssFont } from "./fonts";
-import { bool, color, num, rgba, str, udim, udim2, vec2, type Props, type UDim } from "./props";
+import {
+  bool,
+  color,
+  num,
+  ref,
+  rgba,
+  str,
+  udim,
+  udim2,
+  vec2,
+  vec3,
+  type Props,
+  type UDim,
+  type UDim2,
+} from "./props";
 import { fitTextSize, richPlain, textBounds } from "./text";
 
 /** What the layout reads: the instance tree and each instance's properties. */
@@ -632,5 +646,68 @@ export function absoluteRects(screens: GuiScreen[]) {
     }
   };
   for (const s of screens) walk(s.elements, 0, s.top - GUI_INSET, 0);
+  return out;
+}
+
+/**
+ * A BillboardGui: GUI drawn at a part in the 3D view. It's laid out once at a reference
+ * size (BILLBOARD_PPS pixels per stud for the Size scale); the view scales it to the
+ * distance each frame (lib/gui/billboards.ts).
+ */
+export type Billboard = {
+  id: string;
+  name: string;
+  /** The part, model or attachment it's drawn at (Adornee, or else its parent). */
+  adornee?: string;
+  size: UDim2;
+  /** Offset in studs from the camera's point of view (x right, y up, z toward it). */
+  studsOffset: [number, number, number];
+  studsOffsetWorld: [number, number, number];
+  /** Shift by a fraction of its own size. */
+  sizeOffset: [number, number];
+  maxDistance: number;
+  alwaysOnTop: boolean;
+  /** Laid-out size in px at BILLBOARD_PPS. */
+  w: number;
+  h: number;
+  elements: GuiElement[];
+};
+
+export const BILLBOARD_PPS = 40;
+
+/** Every enabled BillboardGui under the given roots (Workspace, PlayerGui…). */
+export function layoutBillboards(doc: Doc, roots: (string | undefined)[]): Billboard[] {
+  const out: Billboard[] = [];
+  const stack = roots.filter((r): r is string => !!r);
+  while (stack.length) {
+    const id = stack.pop()!;
+    const n = doc.nodes.get(id);
+    if (!n) continue;
+    if (n.class === "BillboardGui") {
+      const p = doc.props(id);
+      if (!bool(p, "Enabled", true)) continue;
+      const size = udim2(p, "Size");
+      const w = Math.max(0, size.x.scale * BILLBOARD_PPS + size.x.offset);
+      const h = Math.max(0, size.y.scale * BILLBOARD_PPS + size.y.offset);
+      const { objects, modifiers } = kids(doc, id);
+      const maxDistance = num(p, "MaxDistance", Infinity);
+      out.push({
+        id,
+        name: n.name,
+        adornee: ref(p, "Adornee") ?? n.parent,
+        size,
+        studsOffset: vec3(p, "StudsOffset"),
+        studsOffsetWorld: vec3(p, "StudsOffsetWorldSpace"),
+        sizeOffset: vec2(p, "SizeOffset"),
+        maxDistance: maxDistance > 0 ? maxDistance : Infinity,
+        alwaysOnTop: bool(p, "AlwaysOnTop"),
+        w,
+        h,
+        elements: layoutChildren(doc, id, objects, modifiers, { w, h }, { l: 0, r: 0, t: 0, b: 0 }),
+      });
+      continue;
+    }
+    stack.push(...n.children);
+  }
   return out;
 }

@@ -32,6 +32,18 @@ export const vec2 = (p: Props, key: string, fallback: [number, number] = [0, 0])
   const v = p[key];
   return v?.type === "Vector2" ? v.value : fallback;
 };
+export const vec3 = (
+  p: Props,
+  key: string,
+  fallback: [number, number, number] = [0, 0, 0],
+): [number, number, number] => {
+  const v = p[key];
+  return v?.type === "Vector3" ? v.value : fallback;
+};
+export const ref = (p: Props, key: string): string | undefined => {
+  const v = p[key];
+  return v?.type === "Ref" ? v.value : undefined;
+};
 export const udim = (p: Props, key: string, fallback = ZERO_UDIM): UDim => {
   const v = p[key];
   return v?.type === "UDim" ? v.value : fallback;
