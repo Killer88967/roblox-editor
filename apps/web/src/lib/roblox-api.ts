@@ -35,6 +35,8 @@ export type Api = {
   about: { source: string; license: string; studioVersion: string };
   classes: Record<string, ApiClass>;
   enums: Record<string, string[]>;
+  /** Enum items that still work but are deprecated (left out of autocomplete). */
+  deprecatedEnums: Record<string, string[]>;
   datatypes: Record<string, { statics: ApiMember[]; members: ApiMember[] }>;
   libraries: Record<string, ApiMember[]>;
   globals: ApiMember[];

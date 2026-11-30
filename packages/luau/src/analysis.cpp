@@ -587,10 +587,21 @@ int an_check(const char *name, int nameLen, const char *source, int sourceLen)
   std::string moduleName(name, nameLen);
   sources[moduleName].assign(source, sourceLen);
   frontend->markDirty(moduleName);
-  Luau::CheckResult checked = frontend->check(moduleName);
+  result = "[";
+  Luau::CheckResult checked;
+  try
+  {
+    checked = frontend->check(moduleName);
+  }
+  catch (const std::exception &e)
+  {
+    // The checker gives up on some code (e.g. nesting past its recursion limit) by throwing.
+    appendProblem(Luau::Location{}, std::string("Type checking stopped: ") + e.what());
+    result += ']';
+    return 1;
+  }
 
   int count = 0;
-  result = "[";
   for (const Luau::TypeError &error : checked.errors)
   {
     // Problems in other modules show up when those are checked. Syntax errors are left to

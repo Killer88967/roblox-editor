@@ -100,9 +100,34 @@ for (const c of load("classes")) {
   classes[c.name] = entry;
 }
 
+// Old names that still work in Roblox but that the docs leave out. They're kept so the
+// editor can say "deprecated" instead of "not a valid member".
+const LEGACY_ENUM_ITEMS = {
+  Font: ["GothamSemibold"],
+  KeyCode: ["Unknown"],
+  RaycastFilterType: ["Blacklist", "Whitelist"],
+};
+const LEGACY_MEMBERS = { CFrame: [{ n: "p", k: "p", t: "Vector3", s: "Use Position instead." }] };
+const LEGACY_GLOBALS = {
+  Game: "game",
+  Spawn: "spawn",
+  Delay: "delay",
+  Wait: "wait",
+  Version: "version",
+  Stats: "stats",
+  ElapsedTime: "elapsedTime",
+};
+
 const enums = {};
+const deprecatedEnums = {};
 for (const e of load("enums")) {
-  enums[e.name] = (e.items ?? []).filter((i) => !tagged(i, "Deprecated")).map((i) => i.name);
+  const items = e.items ?? [];
+  enums[e.name] = items.filter((i) => !tagged(i, "Deprecated")).map((i) => i.name);
+  const old = [
+    ...items.filter((i) => tagged(i, "Deprecated")).map((i) => i.name),
+    ...(LEGACY_ENUM_ITEMS[e.name] ?? []),
+  ].filter((n) => !enums[e.name].includes(n));
+  if (old.length) deprecatedEnums[e.name] = [...new Set(old)];
 }
 
 /** Static functions/constructors/constants of a datatype or library: `Vector3.new`, `task.wait`. */
@@ -142,6 +167,7 @@ for (const d of load("datatypes")) {
         t: returns(m.returns),
         s: short(m.summary),
       })),
+      ...(LEGACY_MEMBERS[d.name] ?? []).map((m) => ({ ...m, d: 1 })),
     ],
   };
 }
@@ -155,6 +181,10 @@ const globals = [];
 for (const g of load("globals")) {
   globals.push(...statics(g.functions, "f"), ...statics(g.properties, "p"));
 }
+for (const [name, alias] of Object.entries(LEGACY_GLOBALS)) {
+  const g = globals.find((x) => x.n === alias);
+  if (g) globals.push({ ...g, n: name, s: `Old name for ${alias}.`, d: 1 });
+}
 
 const studioVersion = fs.readFileSync(path.join(root, "STUDIO_VERSION"), "utf8").trim();
 const data = {
@@ -167,6 +197,7 @@ const data = {
   },
   classes,
   enums,
+  deprecatedEnums,
   datatypes,
   libraries,
   globals,

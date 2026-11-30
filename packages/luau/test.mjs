@@ -207,6 +207,24 @@ print("bad class", select(2, pcall(Instance.new, "NotAClass")))
 print("timeout child", workspace:WaitForChild("Nope", 0.1))
 `,
 );
+script(
+  top.ServerScriptService,
+  "Script",
+  "Legacy",
+  `
+print("legacy ws", game.Workspace == workspace, game.workspace == workspace)
+local MS = game:GetService("MessagingService")
+local sub = MS:SubscribeAsync("bans", function(msg) print("message", msg.Data) end)
+MS:PublishAsync("bans", "user 1")
+task.wait()
+sub:Disconnect()
+MS:PublishAsync("bans", "after disconnect")
+game:GetService("TextChatService").OnIncomingMessage = function() end
+local physics = PhysicalProperties.new(2, 0.4, 0.1)
+print("physics", typeof(physics), physics.Density, physics.AcousticAbsorption)
+print("asset require", select(2, pcall(require, 123)))
+`,
+);
 script(top.Workspace, "Script", "Spin", `while true do end`);
 script(top.Workspace, "Script", "Syntax", `local x = = 1`);
 script(top.ServerStorage ?? rs, "Script", "Template", `print("templates don't run")`);
@@ -278,6 +296,10 @@ const expectations = [
   /print: member missing .*NotAChild is not a valid member of Workspace "Workspace"/,
   /print: bad class .*Unable to create an Instance of type "NotAClass"/,
   "print: timeout child nil",
+  "print: legacy ws true true",
+  "print: message user 1",
+  "print: physics PhysicalProperties 2 1",
+  /print: asset require .*require\(123\): play mode can't download modules from Roblox/,
 ];
 const missing = expectations.filter((e) => !has(e));
 if (missing.length) {
@@ -286,6 +308,7 @@ if (missing.length) {
 }
 assert.ok(!has("templates don't run"), "scripts in ServerStorage don't run");
 assert.ok(!has("never"), "task.cancel stops a delayed thread");
+assert.ok(!has("after disconnect"), "a disconnected MessagingService subscription gets nothing");
 assert.ok(!output.some((l) => l.startsWith("stdout:")), "nothing printed outside the runtime");
 
 const prop = (id, key) => editor.property(id, key);

@@ -839,6 +839,42 @@ function DS:GetRequestBudgetForRequestType()
 	return 100
 end
 
+-- MessagingService: there's only this server, so messages go to its own subscribers.
+local subscriptions = {} -- topic -> { { fn, context } }
+local MS = registry(methods, "MessagingService")
+function MS:SubscribeAsync(topic, fn)
+	if type(fn) ~= "function" then
+		error("Argument 2 missing or nil", 2)
+	end
+	topic = tostring(topic)
+	local list = subscriptions[topic] or {}
+	subscriptions[topic] = list
+	local entry = { fn, rt.context }
+	table.insert(list, entry)
+	local connection = { Connected = true }
+	function connection:Disconnect()
+		local i = table.find(list, entry)
+		if i then
+			table.remove(list, i)
+		end
+		connection.Connected = false
+	end
+	return connection
+end
+function MS:PublishAsync(topic, message)
+	for _, entry in table.clone(subscriptions[tostring(topic)] or {}) do
+		rt.deferIn(entry[2], entry[1], { Data = message, Sent = os.time() })
+	end
+end
+
+-- TextChatService callbacks can be set; play mode has no chat to call them.
+for _, class in { "TextChatService", "TextChannel" } do
+	callbackMember(class, "OnIncomingMessage")
+end
+callbackMember("TextChannel", "ShouldDeliverCallback")
+callbackMember("TextChatService", "OnBubbleAdded")
+callbackMember("TextChatService", "OnChatWindowAdded")
+
 local MPS = registry(methods, "MarketplaceService")
 events.MarketplaceService = {
 	PromptGamePassPurchaseFinished = true,

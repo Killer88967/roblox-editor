@@ -1398,14 +1398,20 @@ function Ray.new(origin, direction)
 end
 
 local PhysicalProperties = {}
-function PhysicalProperties.new(density, friction, elasticity, frictionWeight, elasticityWeight)
+local PP = { __typename = "PhysicalProperties" }
+function PhysicalProperties.new(density, friction, elasticity, frictionWeight, elasticityWeight, acousticAbsorption)
+	-- PhysicalProperties.new(Enum.Material.X): the material's physics (plastic's here).
+	if type(density) ~= "number" then
+		density = nil
+	end
 	return setmetatable({
 		Density = density or 0.7,
 		Friction = friction or 0.3,
 		Elasticity = elasticity or 0.5,
 		FrictionWeight = frictionWeight or 1,
 		ElasticityWeight = elasticityWeight or 1,
-	}, { __typename = "PhysicalProperties" })
+		AcousticAbsorption = acousticAbsorption or 1,
+	}, PP)
 end
 
 rt.datatypes = {

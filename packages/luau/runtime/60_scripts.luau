@@ -111,8 +111,15 @@ local function moduleError(message, traceback)
 end
 
 function globals.require(target)
-	if type(target) == "number" or type(target) == "string" then
-		error("require(" .. tostring(target) .. "): requiring by asset id or path isn't available in play mode", 2)
+	if type(target) == "number" then
+		error(
+			"require("
+				.. target
+				.. "): play mode can't download modules from Roblox. Insert the ModuleScript into the place and require it instead",
+			2
+		)
+	elseif type(target) == "string" then
+		error("require(\"" .. target .. "\"): requiring by path isn't available in play mode", 2)
 	end
 	if rt.typeof(target) ~= "Instance" or not isA(target, "ModuleScript") then
 		error("Attempted to call require with invalid argument(s).", 2)

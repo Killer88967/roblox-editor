@@ -1,5 +1,13 @@
 type V3 = [number, number, number];
 type UDim = { scale: number; offset: number };
+type Physics = {
+  density: number;
+  friction: number;
+  elasticity: number;
+  frictionWeight: number;
+  elasticityWeight: number;
+  acousticAbsorption: number;
+};
 
 export type Value =
   | { type: "Bool"; value: boolean }
@@ -21,6 +29,8 @@ export type Value =
   | { type: "NumberRange"; value: { min: number; max: number } }
   | { type: "ColorSequence"; value: { time: number; color: V3 }[] }
   | { type: "NumberSequence"; value: { time: number; value: number; envelope: number }[] }
+  /** CustomPhysicalProperties; null = the material's default physics. */
+  | { type: "PhysicalProperties"; value: Physics | null }
   | { type: "Unsupported"; value: { ty: string; text: string } };
 
 export type NodeInfo = {
@@ -146,6 +156,10 @@ export function formatValue(v: Value): string {
         .join(" → ");
     case "NumberSequence":
       return v.value.map((k) => `${round(k.time)}: ${round(k.value)}`).join(" → ");
+    case "PhysicalProperties": {
+      const p = v.value;
+      return p ? [p.density, p.friction, p.elasticity].map(round).join(", ") : "Default";
+    }
     case "Unsupported":
       return v.value.text;
     default:

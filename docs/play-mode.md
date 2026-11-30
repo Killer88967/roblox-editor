@@ -46,8 +46,9 @@ A script that runs for 5 seconds without yielding is stopped with Roblox's timeo
   (Heartbeat/RenderStepped/Stepped, BindToRenderStep), Players, UserInputService,
   ContextActionService, RemoteEvent/RemoteFunction (delivered on the next resumption, like a
   real network hop), BindableEvent/Function, CollectionService, DataStoreService (in memory
-  for the session), HttpService (JSON, GUIDs), Debris, TextService, MarketplaceService and
-  others as harmless stand-ins.
+  for the session), MessagingService (messages reach this server's own subscribers),
+  HttpService (JSON, GUIDs), Debris, TextService, MarketplaceService, TextChatService
+  callbacks and others as harmless stand-ins.
 
 ## Not yet
 

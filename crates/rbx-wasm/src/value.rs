@@ -1,7 +1,8 @@
 use rbx_dom_weak::types::{
     BrickColor, CFrame, Color3, Color3uint8, ColorSequence, ColorSequenceKeypoint, Content,
-    ContentId, Enum, Font, FontStyle, FontWeight, Matrix3, NumberRange, NumberSequence,
-    NumberSequenceKeypoint, Rect, Ref, UDim, UDim2, Variant, Vector2, Vector3,
+    ContentId, CustomPhysicalProperties, Enum, Font, FontStyle, FontWeight, Matrix3,
+    NumberRange, NumberSequence, NumberSequenceKeypoint, PhysicalProperties, Rect, Ref, UDim,
+    UDim2, Variant, Vector2, Vector3,
 };
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +25,18 @@ pub struct NumberKey {
     time: f32,
     value: f32,
     envelope: f32,
+}
+
+/// A part's custom physics (`CustomPhysicalProperties`).
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhysicsValue {
+    density: f32,
+    friction: f32,
+    elasticity: f32,
+    friction_weight: f32,
+    elasticity_weight: f32,
+    acoustic_absorption: f32,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -72,6 +85,8 @@ pub enum Value {
     },
     ColorSequence(Vec<ColorKey>),
     NumberSequence(Vec<NumberKey>),
+    /// None for the material's default physics.
+    PhysicalProperties(Option<PhysicsValue>),
     Unsupported {
         ty: String,
         text: String,
@@ -160,6 +175,19 @@ impl From<&Variant> for Value {
                     })
                     .collect(),
             ),
+            Variant::PhysicalProperties(PhysicalProperties::Default) => {
+                Self::PhysicalProperties(None)
+            }
+            Variant::PhysicalProperties(PhysicalProperties::Custom(p)) => {
+                Self::PhysicalProperties(Some(PhysicsValue {
+                    density: p.density(),
+                    friction: p.friction(),
+                    elasticity: p.elasticity(),
+                    friction_weight: p.friction_weight(),
+                    elasticity_weight: p.elasticity_weight(),
+                    acoustic_absorption: p.acoustic_absorption(),
+                }))
+            }
             other => {
                 let full = format!("{other:?}");
                 let text = if full.chars().count() > 120 {
@@ -249,6 +277,19 @@ impl TryFrom<Value> for Variant {
                     .map(|k| NumberSequenceKeypoint::new(k.time, k.value, k.envelope))
                     .collect(),
             }),
+            Value::PhysicalProperties(None) => {
+                Variant::PhysicalProperties(PhysicalProperties::Default)
+            }
+            Value::PhysicalProperties(Some(p)) => Variant::PhysicalProperties(
+                PhysicalProperties::Custom(CustomPhysicalProperties::new(
+                    p.density,
+                    p.friction,
+                    p.elasticity,
+                    p.friction_weight,
+                    p.elasticity_weight,
+                    p.acoustic_absorption,
+                )),
+            ),
             Value::Unsupported { ty, .. } => {
                 return Err(format!("cannot set unsupported type {ty}"));
             }
@@ -278,6 +319,10 @@ mod tests {
             Vector2::new(3.0, 4.0),
         )));
         round_trip(Variant::NumberRange(NumberRange::new(0.5, 2.0)));
+        round_trip(Variant::PhysicalProperties(PhysicalProperties::Default));
+        round_trip(Variant::PhysicalProperties(PhysicalProperties::Custom(
+            CustomPhysicalProperties::new(2.0, 0.4, 0.1, 1.0, 3.0, 1.0),
+        )));
         round_trip(Variant::ColorSequence(ColorSequence {
             keypoints: vec![
                 ColorSequenceKeypoint::new(0.0, Color3::new(1.0, 0.0, 0.0)),
