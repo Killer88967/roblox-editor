@@ -60,7 +60,8 @@ A script that runs for 5 seconds without yielding is stopped with Roblox's timeo
   `JumpPower` with `UseJumpPower`), with gravity, ledges up to 2 studs, and sliding along
   walls (parts with `CanCollide`, including invisible ones). On touch screens there's a
   thumbstick and a Jump button. `Humanoid.MoveDirection`, `Running` and `Jumping` are kept
-  up to date.
+  up to date. The R6 limbs animate: a walk cycle that follows the distance walked, arms up
+  while jumping or falling, and a slight idle sway.
 - **Touched / TouchEnded** fire between the character's parts and parts with `CanTouch`.
 - **Health**: setting `Humanoid.Health` fires `HealthChanged`, and `Died` once at 0;
   falling below -500 kills. The character respawns after 5 seconds (`CharacterRemoving`,

@@ -261,3 +261,99 @@ export function cameraRelative(input: [number, number], look: V3): [number, numb
   }
   return [x, z];
 }
+
+// --- R6 animation -----------------------------------------------------------------------
+
+/** R6 limbs: where each sits from the root, and the joint it swings around. */
+const R6: Record<string, { offset: V3; pivot: V3 }> = {
+  Torso: { offset: [0, 0, 0], pivot: [0, 0, 0] },
+  Head: { offset: [0, 1.5, 0], pivot: [0, 1, 0] },
+  "Left Arm": { offset: [-1.5, 0, 0], pivot: [-1.5, 0.5, 0] },
+  "Right Arm": { offset: [1.5, 0, 0], pivot: [1.5, 0.5, 0] },
+  "Left Leg": { offset: [-0.5, -2, 0], pivot: [-0.5, -1, 0] },
+  "Right Leg": { offset: [0.5, -2, 0], pivot: [0.5, -1, 0] },
+};
+export const R6_LIMBS = new Set(Object.keys(R6));
+
+export type PoseInput = {
+  /** Seconds since play started. */
+  time: number;
+  /** Walk cycle phase (advanced by how far the character walked). */
+  phase: number;
+  /** 0 standing .. 1 walking at full speed. */
+  walk: number;
+  airborne: boolean;
+};
+
+/** How far each limb swings forward (radians, about the character's right axis). */
+export function r6Angles(p: PoseInput): Record<string, number> {
+  const swing = Math.sin(p.phase) * 0.9 * p.walk;
+  const idle = Math.sin(p.time * 1.6) * 0.04 * (1 - p.walk);
+  if (p.airborne) {
+    // Arms up, legs a little apart, like Roblox's jump/fall pose.
+    return {
+      "Left Arm": Math.PI * 0.9,
+      "Right Arm": Math.PI * 0.9,
+      "Left Leg": 0.2,
+      "Right Leg": -0.2,
+    };
+  }
+  return {
+    "Left Arm": -swing + idle,
+    "Right Arm": swing + idle,
+    "Left Leg": swing,
+    "Right Leg": -swing,
+  };
+}
+
+/**
+ * A limb's CFrame (column-major) for a pose: the root's CFrame, then the limb turned about
+ * its joint. Null for parts that aren't R6 limbs.
+ */
+export function r6LimbMatrix(
+  root: ArrayLike<number>,
+  name: string,
+  angle: number,
+): number[] | null {
+  const limb = R6[name];
+  if (!limb) return null;
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  // Rotation about X (column-major), positive swings the limb's lower end forward (-Z),
+  // then placed so the joint stays put: translation = pivot + R * (offset - pivot).
+  const [px, py, pz] = limb.pivot;
+  const rx = limb.offset[0] - px;
+  const ry = limb.offset[1] - py;
+  const rz = limb.offset[2] - pz;
+  const local = [
+    1,
+    0,
+    0,
+    0,
+    0,
+    c,
+    s,
+    0,
+    0,
+    -s,
+    c,
+    0,
+    px + rx,
+    py + c * ry - s * rz,
+    pz + s * ry + c * rz,
+    1,
+  ];
+  return mul(root, local);
+}
+
+function mul(a: ArrayLike<number>, b: ArrayLike<number>): number[] {
+  const out = new Array<number>(16);
+  for (let col = 0; col < 4; col++) {
+    for (let row = 0; row < 4; row++) {
+      let sum = 0;
+      for (let k = 0; k < 4; k++) sum += a[k * 4 + row] * b[col * 4 + k];
+      out[col * 4 + row] = sum;
+    }
+  }
+  return out;
+}
