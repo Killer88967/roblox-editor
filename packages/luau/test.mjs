@@ -240,6 +240,24 @@ local physics = PhysicalProperties.new(2, 0.4, 0.1)
 print("physics", typeof(physics), physics.Density, physics.AcousticAbsorption)
 print("asset require", select(2, pcall(require, 123)))
 print("enum alias", Enum.KeyCode.Unknown == Enum.KeyCode.None, Enum.Font.GothamSemibold.Name)
+local floor = Instance.new("Part")
+floor.Anchored = true
+floor.Size = Vector3.new(10, 1, 10)
+floor.Position = Vector3.new(50, 0, 50)
+floor.Name = "RayFloor"
+floor.Parent = workspace
+local down = workspace:Raycast(Vector3.new(50, 10, 50), Vector3.new(0, -20, 0))
+print("ray", typeof(down), down.Instance.Name, down.Position.Y, down.Normal.Y, down.Distance, down.Material.Name)
+local params = RaycastParams.new()
+params.FilterDescendantsInstances = { floor }
+print("ray filtered", workspace:Raycast(Vector3.new(50, 10, 50), Vector3.new(0, -20, 0), params))
+params.FilterType = Enum.RaycastFilterType.Include
+print("ray include", workspace:Raycast(Vector3.new(50, 10, 50), Vector3.new(0, -20, 0), params).Instance.Name)
+print("ray short", workspace:Raycast(Vector3.new(50, 10, 50), Vector3.new(0, -5, 0)))
+local hit, pos = workspace:FindPartOnRay(Ray.new(Vector3.new(50, 10, 50), Vector3.new(0, -20, 0)))
+print("old ray", hit.Name, pos.Y)
+print("in radius", #workspace:GetPartBoundsInRadius(Vector3.new(50, 1.5, 50), 1.2), #workspace:GetPartBoundsInRadius(Vector3.new(50, 3, 50), 1))
+print("in box", workspace:GetPartBoundsInBox(CFrame.new(54, 0, 54), Vector3.new(2, 2, 2))[1].Name)
 `,
 );
 script(top.Workspace, "Script", "Spin", `while true do end`);
@@ -323,6 +341,13 @@ const expectations = [
   "print: message user 1",
   "print: physics PhysicalProperties 2 1",
   "print: enum alias true GothamMedium",
+  "print: ray RaycastResult RayFloor 0.5 1 9.5 Plastic",
+  "print: ray filtered nil",
+  "print: ray include RayFloor",
+  "print: ray short nil",
+  "print: old ray RayFloor 0.5",
+  "print: in radius 1 0",
+  "print: in box RayFloor",
   "print: character added Player1 100 HumanoidRootPart true",
   "print: health 70",
   "print: died 0",

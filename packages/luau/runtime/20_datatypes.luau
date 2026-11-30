@@ -1427,6 +1427,64 @@ function PhysicalProperties.new(density, friction, elasticity, frictionWeight, e
 	}, PP)
 end
 
+-- RaycastParams / OverlapParams: plain settings tables scripts fill in.
+local function addToFilter(self, instances)
+	local list = self.FilterDescendantsInstances
+	if rt.typeof(instances) == "Instance" then
+		instances = { instances }
+	end
+	for _, inst in instances do
+		table.insert(list, inst)
+	end
+	self.FilterDescendantsInstances = list
+end
+local RaycastParams = {}
+local RPmt = { __typename = "RaycastParams", __index = { AddToFilter = addToFilter } }
+function RaycastParams.new(props)
+	local p = setmetatable({
+		FilterDescendantsInstances = {},
+		FilterType = rt.enumItem("RaycastFilterType", "Exclude"),
+		IgnoreWater = false,
+		CollisionGroup = "Default",
+		RespectCanCollide = false,
+		BruteForceAllSlow = false,
+	}, RPmt)
+	for k, v in props or {} do
+		p[k] = v
+	end
+	return p
+end
+local OverlapParams = {}
+local OPmt = { __typename = "OverlapParams", __index = { AddToFilter = addToFilter } }
+function OverlapParams.new(props)
+	local p = setmetatable({
+		FilterDescendantsInstances = {},
+		FilterType = rt.enumItem("RaycastFilterType", "Exclude"),
+		MaxParts = 0,
+		CollisionGroup = "Default",
+		RespectCanCollide = false,
+		BruteForceAllSlow = false,
+	}, OPmt)
+	for k, v in props or {} do
+		p[k] = v
+	end
+	return p
+end
+-- What workspace:Raycast returns.
+local RRmt = {
+	__typename = "RaycastResult",
+	__newindex = readOnly("RaycastResult"),
+	__tostring = function()
+		return "RaycastResult"
+	end,
+}
+RRmt.__index = function(_, key)
+	error(tostring(key) .. " is not a valid member of RaycastResult", 2)
+end
+function rt.raycastResult(fields)
+	return setmetatable(fields, RRmt)
+end
+
 rt.datatypes = {
 	Vector3 = Vector3,
 	Vector2 = Vector2,
@@ -1448,6 +1506,8 @@ rt.datatypes = {
 	DateTime = DateTime,
 	Ray = Ray,
 	PhysicalProperties = PhysicalProperties,
+	RaycastParams = RaycastParams,
+	OverlapParams = OverlapParams,
 }
 rt.NumberRangeMT, rt.RectMT = NR, RC
 rt.NumberSequence, rt.ColorSequence = NumberSequence, ColorSequence
