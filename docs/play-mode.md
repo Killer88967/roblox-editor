@@ -52,8 +52,9 @@ A script that runs for 5 seconds without yielding is stopped with Roblox's timeo
 
 ## Not yet
 
-Physics and characters (no Humanoid movement, `Touched`, raycasts), sounds, BillboardGui and
-SurfaceGui, HTTP requests, `require(assetId)`, and more than one player.
+Physics and moving characters (the player gets an anchored R6-style character on the first
+SpawnLocation, with a Humanoid, but it can't walk; no `Touched` or raycasts), sounds,
+BillboardGui and SurfaceGui, HTTP requests, `require(assetId)`, and more than one player.
 
 ## How it works
 

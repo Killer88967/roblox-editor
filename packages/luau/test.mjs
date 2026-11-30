@@ -212,6 +212,12 @@ script(
   "Script",
   "Legacy",
   `
+game.Players.PlayerAdded:Connect(function(player)
+	player.CharacterAdded:Connect(function(character)
+		local humanoid = character:WaitForChild("Humanoid")
+		print("character added", character.Name, humanoid.Health, humanoid.RootPart.Name, character.PrimaryPart == humanoid.RootPart)
+	end)
+end)
 print("legacy ws", game.Workspace == workspace, game.workspace == workspace)
 local MS = game:GetService("MessagingService")
 local sub = MS:SubscribeAsync("bans", function(msg) print("message", msg.Data) end)
@@ -223,6 +229,7 @@ game:GetService("TextChatService").OnIncomingMessage = function() end
 local physics = PhysicalProperties.new(2, 0.4, 0.1)
 print("physics", typeof(physics), physics.Density, physics.AcousticAbsorption)
 print("asset require", select(2, pcall(require, 123)))
+print("enum alias", Enum.KeyCode.Unknown == Enum.KeyCode.None, Enum.Font.GothamSemibold.Name)
 `,
 );
 script(top.Workspace, "Script", "Spin", `while true do end`);
@@ -299,6 +306,8 @@ const expectations = [
   "print: legacy ws true true",
   "print: message user 1",
   "print: physics PhysicalProperties 2 1",
+  "print: enum alias true GothamMedium",
+  "print: character added Player1 100 HumanoidRootPart true",
   /print: asset require .*require\(123\): play mode can't download modules from Roblox/,
 ];
 const missing = expectations.filter((e) => !has(e));

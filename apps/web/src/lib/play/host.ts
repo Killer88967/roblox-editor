@@ -54,6 +54,11 @@ export type HostOptions = {
 
 type Wire = null | boolean | number | string | Wire[] | { [key: string]: Wire };
 
+/** Old property names that read and write a newer one: `Frame.Transparency`. */
+const ALIASES: [className: string, key: string, real: string][] = [
+  ["GuiObject", "Transparency", "BackgroundTransparency"],
+];
+
 const READ_ONLY = new Set([
   "AbsoluteSize",
   "AbsolutePosition",
@@ -116,7 +121,7 @@ export class PlayHost {
    * Adds the local player, like joining a game: Players.Player1 with a PlayerGui (a copy of
    * StarterGui), a Backpack (StarterPack) and PlayerScripts (StarterPlayerScripts).
    */
-  setupPlayer(name = "Player1"): { player: string; playerGui: string } {
+  setupPlayer(name = "Player1"): { player: string; playerGui: string; character?: string } {
     const root = this.editor.rootId();
     const players = String((this.service("Players") as { $i: string }).$i);
     const player = this.statics.newId();
@@ -188,7 +193,130 @@ export class PlayHost {
         this.apply(ops);
       }
     }
-    return { player, playerGui };
+    // Like Roblox, the player joins the first auto-assignable team (if the place has Teams).
+    const teams = childOf(root, "Teams");
+    const team = (teams ? this.children(teams) : []).find((id) => {
+      if (this.node(id)?.class !== "Team") return false;
+      const auto = this.editor.property(id, "AutoAssignable") as Value | undefined;
+      return !(auto?.type === "Bool" && !auto.value);
+    });
+    if (team) {
+      const color = this.editor.property(team, "TeamColor") as Value | undefined;
+      this.apply([
+        { type: "setProperty", target: player, key: "Team", value: { type: "Ref", value: team } },
+        {
+          type: "setProperty",
+          target: player,
+          key: "Neutral",
+          value: { type: "Bool", value: false },
+        },
+        ...(color ? [{ type: "setProperty", target: player, key: "TeamColor", value: color }] : []),
+      ]);
+    }
+
+    const character = workspace ? this.spawnCharacter(name, player, workspace) : undefined;
+    if (character) {
+      copyChildren(childOf(childOf(root, "StarterPlayer"), "StarterCharacterScripts"), character);
+    }
+    return { player, playerGui, character };
+  }
+
+  /**
+   * A blocky R6-style character standing on the first SpawnLocation (or at the origin), set
+   * as the player's Character. It's anchored: there's no physics or walking yet.
+   */
+  private spawnCharacter(name: string, player: string, workspace: string): string {
+    const spawn = this.descendants(workspace).find(
+      (id) => this.node(id)?.class === "SpawnLocation",
+    );
+    let base: [number, number, number] = [0, 0, 0];
+    if (spawn) {
+      const cf = this.editor.property(spawn, "CFrame") as Value | undefined;
+      const size = this.editor.property(spawn, "Size") as Value | undefined;
+      const [x, y, z] = cf?.type === "CFrame" ? cf.value.position : [0, 0, 0];
+      const height = size?.type === "Vector3" ? size.value[1] : 1;
+      base = [x, y + height / 2, z];
+    }
+    const character = this.statics.newId();
+    const humanoid = this.statics.newId();
+    const root = this.statics.newId();
+    const identity: [number, number, number][] = [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ];
+    const v3 = (value: [number, number, number]) => ({ type: "Vector3", value });
+    const part = (
+      partName: string,
+      size: [number, number, number],
+      offset: [number, number, number],
+      color: [number, number, number],
+      id = this.statics.newId(),
+    ) => ({
+      type: "create",
+      parent: character,
+      class: "Part",
+      name: partName,
+      id,
+      properties: {
+        Size: v3(size),
+        CFrame: {
+          type: "CFrame",
+          value: {
+            position: [base[0] + offset[0], base[1] + 3 + offset[1], base[2] + offset[2]],
+            orientation: identity,
+          },
+        },
+        Color: { type: "Color3uint8", value: color },
+        Anchored: { type: "Bool", value: true },
+        CanCollide: { type: "Bool", value: false },
+        ...(partName === "HumanoidRootPart" ? { Transparency: { type: "Float32", value: 1 } } : {}),
+      },
+    });
+    const skin: [number, number, number] = [245, 205, 48];
+    const shirt: [number, number, number] = [13, 105, 172];
+    const pants: [number, number, number] = [164, 189, 71];
+    this.apply([
+      { type: "create", parent: workspace, class: "Model", name, id: character },
+      part("HumanoidRootPart", [2, 2, 1], [0, 0, 0], shirt, root),
+      part("Torso", [2, 2, 1], [0, 0, 0], shirt),
+      part("Head", [2, 1, 1], [0, 1.5, 0], skin),
+      part("Left Arm", [1, 2, 1], [-1.5, 0, 0], skin),
+      part("Right Arm", [1, 2, 1], [1.5, 0, 0], skin),
+      part("Left Leg", [1, 2, 1], [-0.5, -2, 0], pants),
+      part("Right Leg", [1, 2, 1], [0.5, -2, 0], pants),
+      {
+        type: "create",
+        parent: character,
+        class: "Humanoid",
+        name: "Humanoid",
+        id: humanoid,
+        properties: {
+          Health: { type: "Float32", value: 100 },
+          MaxHealth: { type: "Float32", value: 100 },
+        },
+      },
+      {
+        type: "create",
+        parent: humanoid,
+        class: "Animator",
+        name: "Animator",
+        id: this.statics.newId(),
+      },
+      {
+        type: "setProperty",
+        target: character,
+        key: "PrimaryPart",
+        value: { type: "Ref", value: root },
+      },
+      {
+        type: "setProperty",
+        target: player,
+        key: "Character",
+        value: { type: "Ref", value: character },
+      },
+    ]);
+    return character;
   }
 
   // ---------------------------------------------------------------------------------------
@@ -476,8 +604,15 @@ export class PlayHost {
     throw new HostError(`unknown host call: ${op}`);
   }
 
+  /** The property a key really reads or writes (see ALIASES). */
+  private realKey(className: string, key: string): string {
+    const alias = ALIASES.find(([c, k]) => k === key && this.statics.isA(className, c));
+    return alias ? alias[2] : key;
+  }
+
   private get(id: string, key: string): { k: string; v?: Wire } {
     const node = this.node(id);
+    if (node) key = this.realKey(node.class, key);
     if (!node) {
       // Destroyed: scripts can still read its name.
       const tomb = this.tombstones.get(id);
@@ -524,6 +659,7 @@ export class PlayHost {
   private set(id: string, key: string, w: unknown): boolean {
     const node = this.node(id);
     if (!node) throw new HostError(`Cannot set ${key} of a destroyed instance`);
+    key = this.realKey(node.class, key);
     if (key === "Name") {
       const name = String(w);
       if (name === node.name) return false;

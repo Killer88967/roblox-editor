@@ -31,6 +31,12 @@ function handlers.start(msg)
 	local players = game:GetService("Players")
 	rt.fireEvent(idOf(players), "PlayerAdded", rt.localPlayer)
 	rt.runDeferred()
+	local character = rt.localPlayer.Character
+	if character then
+		rt.fireEvent(idOf(rt.localPlayer), "CharacterAdded", character)
+		rt.fireEvent(idOf(rt.localPlayer), "CharacterAppearanceLoaded", character)
+		rt.runDeferred()
+	end
 	local replicatedFirst = game:GetService("ReplicatedFirst")
 	local first, rest = {}, {}
 	for _, entry in rt.runnableScripts(nil) do
