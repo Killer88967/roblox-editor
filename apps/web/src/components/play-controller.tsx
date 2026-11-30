@@ -1,0 +1,438 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { useFrame, useThree } from "@react-three/fiber";
+import * as THREE from "three";
+import { useEditor } from "@/stores/editor";
+import { playSession } from "@/stores/play";
+import { jumpHeld, moveInput } from "@/lib/play/controls";
+import {
+  aabbOf,
+  cameraRelative,
+  GRAVITY,
+  obbOf,
+  obbOverlap,
+  rootMatrix,
+  stepCharacter,
+  type CharacterState,
+  type Obb,
+  type V3,
+} from "@/lib/play/physics";
+import type { NodeInfo, RenderPart, Value } from "@/lib/types";
+
+/**
+ * Play mode's client, like Roblox's player scripts: walks the character with WASD/arrows
+ * (or the on-screen stick), jumps with Space, fires Touched/TouchEnded, respawns after
+ * dying, and runs the camera (following the character, or workspace.CurrentCamera's CFrame
+ * when a script makes it Scriptable). The camera's CFrame is written back for scripts.
+ */
+
+const CAMERA_SCRIPTABLE = 6;
+const CAMERA_FIXED = 0;
+const RESPAWN_TIME = 5;
+const FALLEN_HEIGHT = -500;
+const NEAR = 60;
+
+const refOf = (v: unknown) => {
+  const value = v as Value | undefined;
+  return value?.type === "Ref" ? value.value : undefined;
+};
+const numberOf = (v: unknown, fallback: number) => {
+  const value = v as Value | undefined;
+  return value && typeof value.value === "number" ? value.value : fallback;
+};
+const boolOf = (v: unknown, fallback: boolean) => {
+  const value = v as Value | undefined;
+  return value?.type === "Bool" ? value.value : fallback;
+};
+
+/** A CFrame value as a column-major matrix. */
+function matrixOf(v: unknown): number[] | null {
+  const value = v as Value | undefined;
+  if (value?.type !== "CFrame") return null;
+  const [r0, r1, r2] = value.value.orientation;
+  const p = value.value.position;
+  return [
+    r0[0],
+    r1[0],
+    r2[0],
+    0,
+    r0[1],
+    r1[1],
+    r2[1],
+    0,
+    r0[2],
+    r1[2],
+    r2[2],
+    0,
+    p[0],
+    p[1],
+    p[2],
+    1,
+  ];
+}
+
+function cframeOf(m: ArrayLike<number>): Value {
+  return {
+    type: "CFrame",
+    value: {
+      position: [m[12], m[13], m[14]],
+      orientation: [
+        [m[0], m[4], m[8]],
+        [m[1], m[5], m[9]],
+        [m[2], m[6], m[10]],
+      ],
+    },
+  };
+}
+
+function descendants(nodes: Map<string, NodeInfo>, id: string): string[] {
+  const out: string[] = [];
+  const stack = [...(nodes.get(id)?.children ?? [])];
+  while (stack.length) {
+    const c = stack.pop()!;
+    out.push(c);
+    stack.push(...(nodes.get(c)?.children ?? []));
+  }
+  return out;
+}
+
+/** Per part (by render data object): its box, bounds and collision flags. */
+const boxCache = new WeakMap<RenderPart, { obb: Obb; aabb: [V3, V3] }>();
+function boxOf(p: RenderPart) {
+  let b = boxCache.get(p);
+  if (!b) {
+    const obb = obbOf(p.id, p.matrix, p.size);
+    b = { obb, aabb: aabbOf(obb) };
+    boxCache.set(p, b);
+  }
+  return b;
+}
+
+type Orbit = {
+  target: THREE.Vector3;
+  enabled: boolean;
+  enablePan: boolean;
+  minDistance: number;
+  maxDistance: number;
+  update: () => void;
+};
+
+/** The camera and OrbitControls, read when needed (not render values). */
+const parts3 = (state: { camera: THREE.Camera; controls: unknown }) => ({
+  camera: state.camera as THREE.PerspectiveCamera,
+  orbit: state.controls as Orbit | null,
+});
+
+type ClientState = {
+  character?: string;
+  move: CharacterState;
+  deadAt: number | null;
+  time: number;
+  touching: Set<string>;
+  running: boolean;
+  moveDir: string;
+  cameraMode: "follow" | "script" | null;
+  target: THREE.Vector3 | null;
+  lastCamera: string;
+  flags: Map<string, { collide: boolean; touch: boolean }>;
+};
+
+export function PlayController() {
+  const playing = useEditor((s) => s.playing);
+  const get = useThree((s) => s.get);
+  const st = useRef<ClientState | null>(null);
+
+  // The editor camera comes back as it was when play mode ends.
+  useEffect(() => {
+    if (!playing) return;
+    const { camera, orbit } = parts3(get());
+    if (!orbit) return;
+    const saved = {
+      pos: camera.position.clone(),
+      quat: camera.quaternion.clone(),
+      target: orbit.target.clone(),
+      fov: camera.fov,
+      near: camera.near,
+      far: camera.far,
+      pan: orbit.enablePan,
+      min: orbit.minDistance,
+      max: orbit.maxDistance,
+    };
+    // Framing a big place pushes the near plane out (drei Bounds' clip); up close it must be
+    // small, or the character and the ground around it get cut away.
+    camera.near = 0.1;
+    camera.far = 10000;
+    camera.updateProjectionMatrix();
+    orbit.enablePan = false;
+    orbit.minDistance = 0.5;
+    orbit.maxDistance = 128;
+    st.current = null;
+    return () => {
+      camera.position.copy(saved.pos);
+      camera.quaternion.copy(saved.quat);
+      camera.fov = saved.fov;
+      camera.near = saved.near;
+      camera.far = saved.far;
+      camera.updateProjectionMatrix();
+      orbit.target.copy(saved.target);
+      orbit.enablePan = saved.pan;
+      orbit.minDistance = saved.min;
+      orbit.maxDistance = saved.max;
+      orbit.enabled = true;
+      orbit.update();
+      st.current = null;
+    };
+  }, [playing, get]);
+
+  useFrame((state, delta) => {
+    const { camera, orbit } = parts3(state);
+    const session = playSession();
+    const { editor, nodes, parts, rootId } = useEditor.getState();
+    if (!playing || !session || !editor || !rootId || !orbit) return;
+    const dt = Math.min(delta, 1 / 20);
+    const s: ClientState = (st.current ??= {
+      move: { pos: [0, 0, 0], vy: 0, yaw: 0, grounded: false },
+      deadAt: null,
+      time: 0,
+      touching: new Set(),
+      running: false,
+      moveDir: "",
+      cameraMode: null,
+      target: null,
+      lastCamera: "",
+      flags: new Map(),
+    });
+    s.time += dt;
+    const ops: unknown[] = [];
+    const flags = (id: string) => {
+      let f = s.flags.get(id);
+      if (!f) {
+        f = {
+          collide: boolOf(editor.property(id, "CanCollide"), true),
+          touch: boolOf(editor.property(id, "CanTouch"), true),
+        };
+        s.flags.set(id, f);
+      }
+      return f;
+    };
+
+    // --- Character ---------------------------------------------------------------------
+    const character = refOf(editor.property(session.player, "Character"));
+    const charNode = character ? nodes.get(character) : undefined;
+    let rootPos: THREE.Vector3 | null = null;
+    if (character && charNode) {
+      const inside = descendants(nodes, character);
+      const own = new Set(inside);
+      const humanoid = inside.find((id) => nodes.get(id)?.class === "Humanoid");
+      const root =
+        inside.find((id) => nodes.get(id)?.name === "HumanoidRootPart" && parts.has(id)) ??
+        refOf(editor.property(character, "PrimaryPart"));
+      const rootM = root ? matrixOf(editor.property(root, "CFrame")) : null;
+
+      if (character !== s.character) {
+        s.character = character;
+        s.deadAt = null;
+        s.touching = new Set();
+        s.flags.clear();
+        if (rootM)
+          s.move = {
+            pos: [rootM[12], rootM[13], rootM[14]],
+            vy: 0,
+            yaw: Math.atan2(rootM[8], rootM[0]),
+            grounded: false,
+          };
+      }
+
+      if (root && rootM) {
+        // Scripts may have moved the character (teleports): start from where it is now.
+        s.move.pos = [rootM[12], rootM[13], rootM[14]];
+        const health = humanoid ? numberOf(editor.property(humanoid, "Health"), 100) : 100;
+        if (health > 0 && s.move.pos[1] < FALLEN_HEIGHT && humanoid) {
+          ops.push({
+            type: "setProperty",
+            target: humanoid,
+            key: "Health",
+            value: { type: "Float32", value: 0 },
+          });
+          session.fire(humanoid, "HealthChanged", [0]);
+          session.fire(humanoid, "Died");
+          s.deadAt = s.time;
+        } else if (health <= 0) {
+          s.deadAt ??= s.time;
+          if (s.time - s.deadAt >= RESPAWN_TIME) {
+            session.respawn(character);
+            s.character = undefined;
+          }
+        } else if (humanoid) {
+          const walkSpeed = numberOf(editor.property(humanoid, "WalkSpeed"), 16);
+          const usePower = boolOf(editor.property(humanoid, "UseJumpPower"), false);
+          const jumpVelocity = usePower
+            ? numberOf(editor.property(humanoid, "JumpPower"), 50)
+            : Math.sqrt(2 * GRAVITY * numberOf(editor.property(humanoid, "JumpHeight"), 7.2));
+          const look = new THREE.Vector3();
+          camera.getWorldDirection(look);
+          const move = cameraRelative(moveInput(), [look.x, look.y, look.z]);
+
+          // Nearby solid parts, as boxes.
+          const world: Obb[] = [];
+          const [px, py, pz] = s.move.pos;
+          for (const p of parts.values()) {
+            if (own.has(p.id)) continue;
+            const { obb, aabb } = boxOf(p);
+            if (
+              aabb[1][0] < px - NEAR ||
+              aabb[0][0] > px + NEAR ||
+              aabb[1][1] < py - NEAR ||
+              aabb[0][1] > py + NEAR ||
+              aabb[1][2] < pz - NEAR ||
+              aabb[0][2] > pz + NEAR
+            )
+              continue;
+            if (flags(p.id).collide) world.push(obb);
+          }
+
+          const wasGrounded = s.move.grounded;
+          const jump = jumpHeld() && wasGrounded;
+          s.move = stepCharacter(s.move, { move, jump, walkSpeed, jumpVelocity }, world, dt);
+          if (jump) session.fire(humanoid, "Jumping", [true]);
+
+          const running = Math.hypot(move[0], move[1]) > 0.05 && s.move.grounded;
+          if (running !== s.running) {
+            s.running = running;
+            session.fire(humanoid, "Running", [running ? walkSpeed : 0]);
+          }
+          const dir: V3 = [move[0], 0, move[1]];
+          const dirKey = dir.map((n) => n.toFixed(3)).join(",");
+          if (dirKey !== s.moveDir) {
+            s.moveDir = dirKey;
+            ops.push({
+              type: "setProperty",
+              target: humanoid,
+              key: "MoveDirection",
+              value: { type: "Vector3", value: dir },
+            });
+          }
+
+          // Move every part of the character by how much the root moved.
+          const next = new THREE.Matrix4().fromArray(rootMatrix(s.move));
+          const prev = new THREE.Matrix4().fromArray(rootM);
+          const changed = next.elements.some((n, i) => Math.abs(n - rootM[i]) > 1e-5);
+          const limbs: Obb[] = [];
+          const deltaM = next.clone().multiply(prev.clone().invert());
+          for (const id of inside) {
+            const part = parts.get(id);
+            if (!part) continue;
+            const m = id === root ? rootM : matrixOf(editor.property(id, "CFrame"));
+            if (!m) continue;
+            const moved = changed
+              ? deltaM.clone().multiply(new THREE.Matrix4().fromArray(m)).elements
+              : m;
+            if (changed)
+              ops.push({ type: "setProperty", target: id, key: "CFrame", value: cframeOf(moved) });
+            const size = part.size;
+            limbs.push(obbOf(id, moved, [size[0] + 0.1, size[1] + 0.1, size[2] + 0.1]));
+          }
+
+          // Touched / TouchEnded between the character's parts and the world.
+          const touching = new Set<string>();
+          for (const p of parts.values()) {
+            if (own.has(p.id)) continue;
+            const { obb, aabb } = boxOf(p);
+            if (
+              aabb[1][0] < px - 8 ||
+              aabb[0][0] > px + 8 ||
+              aabb[1][1] < py - 8 ||
+              aabb[0][1] > py + 8 ||
+              aabb[1][2] < pz - 8 ||
+              aabb[0][2] > pz + 8
+            )
+              continue;
+            if (!flags(p.id).touch) continue;
+            for (const limb of limbs) {
+              if (obbOverlap(limb, obb)) touching.add(`${limb.id}|${p.id}`);
+            }
+          }
+          for (const key of touching) {
+            if (s.touching.has(key)) continue;
+            const [limb, part] = key.split("|");
+            session.fire(part, "Touched", [session.host.wire(limb)]);
+            session.fire(limb, "Touched", [session.host.wire(part)]);
+          }
+          for (const key of s.touching) {
+            if (touching.has(key)) continue;
+            const [limb, part] = key.split("|");
+            if (nodes.has(part)) session.fire(part, "TouchEnded", [session.host.wire(limb)]);
+            if (nodes.has(limb)) session.fire(limb, "TouchEnded", [session.host.wire(part)]);
+          }
+          s.touching = touching;
+        }
+        rootPos = new THREE.Vector3(...s.move.pos);
+      }
+    }
+
+    // --- Camera ------------------------------------------------------------------------
+    const workspace = nodes
+      .get(rootId)
+      ?.children.find((id) => nodes.get(id)?.class === "Workspace");
+    const cam = workspace ? refOf(editor.property(workspace, "CurrentCamera")) : undefined;
+    if (cam) {
+      const fov = numberOf(editor.property(cam, "FieldOfView"), 70);
+      if (Math.abs(camera.fov - fov) > 1e-3) {
+        camera.fov = fov;
+        camera.updateProjectionMatrix();
+      }
+      const type = numberOf(editor.property(cam, "CameraType"), 5);
+      if (type === CAMERA_SCRIPTABLE || type === CAMERA_FIXED) {
+        const m = matrixOf(editor.property(cam, "CFrame"));
+        if (m) {
+          new THREE.Matrix4()
+            .fromArray(m)
+            .decompose(camera.position, camera.quaternion, new THREE.Vector3());
+          camera.updateMatrixWorld();
+        }
+        orbit.enabled = false;
+        s.cameraMode = "script";
+      } else {
+        orbit.enabled = true;
+        if (rootPos) {
+          const target = rootPos.clone().add(new THREE.Vector3(0, 1.5, 0));
+          if (s.cameraMode !== "follow" || !s.target) {
+            // Start behind the character, a little above.
+            const yaw = s.move.yaw;
+            camera.position
+              .copy(target)
+              .add(new THREE.Vector3(Math.sin(yaw) * 12, 4, Math.cos(yaw) * 12));
+          } else {
+            camera.position.add(target.clone().sub(s.target));
+          }
+          orbit.target.copy(target);
+          s.target = target;
+          s.cameraMode = "follow";
+          orbit.update();
+        }
+        // Scripts read the camera (LookVector for movement, etc.).
+        camera.updateMatrixWorld();
+        const value = cframeOf(camera.matrixWorld.elements);
+        const key = JSON.stringify(value.value);
+        if (key !== s.lastCamera) {
+          s.lastCamera = key;
+          ops.push({ type: "setProperty", target: cam, key: "CFrame", value });
+          if (s.target) {
+            const focus = new THREE.Matrix4().makeTranslation(s.target.x, s.target.y, s.target.z);
+            ops.push({
+              type: "setProperty",
+              target: cam,
+              key: "Focus",
+              value: cframeOf(focus.elements),
+            });
+          }
+        }
+      }
+    }
+
+    session.host.write(ops);
+  });
+
+  return null;
+}

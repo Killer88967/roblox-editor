@@ -50,11 +50,31 @@ A script that runs for 5 seconds without yielding is stopped with Roblox's timeo
   HttpService (JSON, GUIDs), Debris, TextService, MarketplaceService, TextChatService
   callbacks and others as harmless stand-ins.
 
+## Playing like a client
+
+- **Player1** gets a UserId that's random per opened file (kept by autosave, so it stays
+  the same between play tests until you open the file again; fixed per cloud project). It's
+  printed when play starts, for scripts that key data on it.
+- **Character**: an R6-style character on the first SpawnLocation. WASD/arrow keys walk it
+  (relative to the camera) at `Humanoid.WalkSpeed`, Space jumps (`JumpHeight`, or
+  `JumpPower` with `UseJumpPower`), with gravity, ledges up to 2 studs, and sliding along
+  walls (parts with `CanCollide`, including invisible ones). On touch screens there's a
+  thumbstick and a Jump button. `Humanoid.MoveDirection`, `Running` and `Jumping` are kept
+  up to date.
+- **Touched / TouchEnded** fire between the character's parts and parts with `CanTouch`.
+- **Health**: setting `Humanoid.Health` fires `HealthChanged`, and `Died` once at 0;
+  falling below -500 kills. The character respawns after 5 seconds (`CharacterRemoving`,
+  then a new character with `CharacterAdded`).
+- **Camera**: follows the character (drag to orbit, scroll/pinch to zoom) and writes its
+  CFrame back to `workspace.CurrentCamera`. When a script sets `CameraType` to Scriptable
+  (or Fixed), the view uses `CurrentCamera.CFrame` and `FieldOfView`, so menu cameras and
+  cutscenes work.
+
 ## Not yet
 
-Physics and moving characters (the player gets an anchored R6-style character on the first
-SpawnLocation, with a Humanoid, but it can't walk; no `Touched` or raycasts), sounds,
-BillboardGui and SurfaceGui, HTTP requests, `require(assetId)`, and more than one player.
+Real physics (unanchored parts don't fall; the character is moved by a simple controller,
+not simulated), raycasts, animations, sounds, BillboardGui and SurfaceGui, HTTP requests,
+`require(assetId)`, and more than one player.
 
 ## How it works
 

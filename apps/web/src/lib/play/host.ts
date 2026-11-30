@@ -121,7 +121,10 @@ export class PlayHost {
    * Adds the local player, like joining a game: Players.Player1 with a PlayerGui (a copy of
    * StarterGui), a Backpack (StarterPack) and PlayerScripts (StarterPlayerScripts).
    */
-  setupPlayer(name = "Player1"): { player: string; playerGui: string; character?: string } {
+  setupPlayer(
+    name = "Player1",
+    userId = 1,
+  ): { player: string; playerGui: string; character?: string } {
     const root = this.editor.rootId();
     const players = String((this.service("Players") as { $i: string }).$i);
     const player = this.statics.newId();
@@ -136,7 +139,7 @@ export class PlayHost {
         name,
         id: player,
         properties: {
-          UserId: { type: "Int64", value: 1 },
+          UserId: { type: "Int64", value: userId },
           DisplayName: { type: "String", value: name },
         },
       },
@@ -152,17 +155,10 @@ export class PlayHost {
     ]);
 
     const childOf = (parent: string | undefined, className: string) =>
-      parent ? this.children(parent).find((c) => this.node(c)?.class === className) : undefined;
-    const copyChildren = (from: string | undefined, to: string) => {
-      if (!from) return;
-      const ops = this.children(from)
-        .filter((c) => {
-          const archivable = this.editor.property(c, "Archivable") as Value | undefined;
-          return !(archivable?.type === "Bool" && !archivable.value);
-        })
-        .map((c) => ({ type: "paste", parent: to, model: this.editor.copy(c) }));
-      if (ops.length) this.apply(ops);
-    };
+      this.childOfClass(parent, className);
+    const copyChildren = (from: string | undefined, to: string) => this.copyChildren(from, to);
+    this.playerId = player;
+    this.playerName = name;
     copyChildren(childOf(root, "StarterGui"), playerGui);
     copyChildren(childOf(root, "StarterPack"), backpack);
     copyChildren(childOf(childOf(root, "StarterPlayer"), "StarterPlayerScripts"), playerScripts);
@@ -219,6 +215,46 @@ export class PlayHost {
       copyChildren(childOf(childOf(root, "StarterPlayer"), "StarterCharacterScripts"), character);
     }
     return { player, playerGui, character };
+  }
+
+  private playerId = "";
+  private playerName = "Player1";
+
+  private childOfClass(parent: string | undefined, className: string) {
+    return parent
+      ? this.children(parent).find((c) => this.node(c)?.class === className)
+      : undefined;
+  }
+
+  /** Pastes copies of `from`'s archivable children into `to` (StarterGui -> PlayerGui…). */
+  private copyChildren(from: string | undefined, to: string) {
+    if (!from) return;
+    const ops = this.children(from)
+      .filter((c) => {
+        const archivable = this.editor.property(c, "Archivable") as Value | undefined;
+        return !(archivable?.type === "Bool" && !archivable.value);
+      })
+      .map((c) => ({ type: "paste", parent: to, model: this.editor.copy(c) }));
+    if (ops.length) this.apply(ops);
+  }
+
+  /**
+   * A new character for the player (after dying or falling out of the world). The runtime
+   * removes the old one when it's told (PlaySession.respawn).
+   */
+  respawnCharacter(): string | undefined {
+    const root = this.editor.rootId();
+    const workspace = this.childOfClass(root, "Workspace");
+    if (!workspace || !this.playerId) return undefined;
+    const character = this.spawnCharacter(this.playerName, this.playerId, workspace);
+    const starterPlayer = this.childOfClass(root, "StarterPlayer");
+    this.copyChildren(this.childOfClass(starterPlayer, "StarterCharacterScripts"), character);
+    return character;
+  }
+
+  /** Applies ops from outside the scripts (the character controller), like a script would. */
+  write(ops: unknown[]) {
+    if (ops.length) this.apply(ops);
   }
 
   /**

@@ -1062,13 +1062,30 @@ registry(getters, "Humanoid").RootPart = function(self)
 	local character = self.Parent
 	return character and character:FindFirstChild("HumanoidRootPart")
 end
-function HUM:TakeDamage(amount)
-	local health = math.max(self.Health - amount, 0)
-	self.Health = health
-	rt.fireEvent(idOf(self), "HealthChanged", health)
-	if health <= 0 then
-		rt.fireEvent(idOf(self), "Died")
+-- Health: clamped to [0, MaxHealth]; HealthChanged on every change, Died once at 0.
+local dead = {} -- humanoid id -> true
+registry(setters, "Humanoid").Health = function(self, d, value)
+	if type(value) ~= "number" then
+		error("Unable to assign property Health. number expected, got " .. rt.typeof(value), 3)
 	end
+	local max = self.MaxHealth or 100
+	local health = math.clamp(value, 0, max)
+	if host("set", d.id, "Health", health) then
+		rt.propertyChanged(d.id, "Health")
+		rt.fireEvent(d.id, "HealthChanged", health)
+	end
+	if health <= 0 and not dead[d.id] then
+		dead[d.id] = true
+		rt.fireEvent(d.id, "Died")
+	end
+end
+function HUM:TakeDamage(amount)
+	-- A ForceField in the character blocks damage.
+	local character = self.Parent
+	if character and character:FindFirstChildOfClass("ForceField") then
+		return
+	end
+	self.Health = self.Health - amount
 end
 function HUM:MoveTo() end
 function HUM:ChangeState() end

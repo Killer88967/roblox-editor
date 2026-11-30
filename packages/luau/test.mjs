@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { LuauVM } from "./index.js";
 import { PlayHost } from "../../apps/web/src/lib/play/host.ts";
+import { obbOf, obbOverlap, stepCharacter } from "../../apps/web/src/lib/play/physics.ts";
 
 const here = new URL(".", import.meta.url);
 // RBXE_WASM lets a local run swap in a different build of the WASM package.
@@ -216,7 +217,10 @@ game.Players.PlayerAdded:Connect(function(player)
 	player.CharacterAdded:Connect(function(character)
 		local humanoid = character:WaitForChild("Humanoid")
 		print("character added", character.Name, humanoid.Health, humanoid.RootPart.Name, character.PrimaryPart == humanoid.RootPart)
+		humanoid.Died:Connect(function() print("died", humanoid.Health) end)
+		humanoid.HealthChanged:Connect(function(h) print("health", h) end)
 	end)
+	player.CharacterRemoving:Connect(function(old) print("removing", old.Name) end)
 end)
 print("legacy ws", game.Workspace == workspace, game.workspace == workspace)
 local MS = game:GetService("MessagingService")
@@ -261,6 +265,12 @@ assert.ok(buy, "StarterGui was copied into PlayerGui");
 send({ op: "gui", id: buy, event: "MouseButton1Click" });
 for (let i = 0; i < 30; i++) send({ op: "step", dt: 1 / 60 });
 send({ op: "input", state: "Begin", type: "Keyboard", key: "W" });
+// Damage, death and a respawn (what the client controller does after RespawnTime).
+send({ op: "eval", source: `local h = workspace.Player1.Humanoid h:TakeDamage(30) h.Health = 0 h.Health = 0` });
+const firstCharacter = host.descendants(editor.rootId()).find((id) => host.node(id)?.class === "Model" && host.node(id)?.name === "Player1");
+const newCharacter = host.respawnCharacter();
+send({ op: "character", old: host.wire(firstCharacter), new: host.wire(newCharacter) });
+for (let i = 0; i < 5; i++) send({ op: "step", dt: 1 / 60 });
 
 const has = (pattern) =>
   output.some((line) =>
@@ -308,6 +318,9 @@ const expectations = [
   "print: physics PhysicalProperties 2 1",
   "print: enum alias true GothamMedium",
   "print: character added Player1 100 HumanoidRootPart true",
+  "print: health 70",
+  "print: died 0",
+  "print: removing Player1",
   /print: asset require .*require\(123\): play mode can't download modules from Roblox/,
 ];
 const missing = expectations.filter((e) => !has(e));
@@ -317,6 +330,9 @@ if (missing.length) {
 }
 assert.ok(!has("templates don't run"), "scripts in ServerStorage don't run");
 assert.ok(!has("never"), "task.cancel stops a delayed thread");
+assert.equal(output.filter((l) => l.startsWith("print: died")).length, 1, "Died fires once");
+assert.equal(output.filter((l) => l.startsWith("print: character added")).length, 2, "respawn fires CharacterAdded");
+assert.ok(!host.node(firstCharacter ?? ""), "the old character is removed on respawn");
 assert.ok(!has("after disconnect"), "a disconnected MessagingService subscription gets nothing");
 assert.ok(!output.some((l) => l.startsWith("stdout:")), "nothing printed outside the runtime");
 
@@ -341,4 +357,32 @@ assert.equal(
   false,
 );
 
-console.log(`play mode: ${expectations.length} checks passed`);
+// --- Character controller ----------------------------------------------------------------
+
+const at = (x, y, z) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1];
+const world = [
+  obbOf("floor", at(0, -0.5, 0), [200, 1, 200]),
+  obbOf("wall", at(0, 5, -10), [20, 10, 1]),
+  obbOf("ledge", at(10, 0.75, 0), [4, 1.5, 4]),
+  obbOf("tall", at(-10, 2.5, 0), [4, 5, 4]),
+];
+const walk = (s, move, frames, jump = false) => {
+  for (let i = 0; i < frames; i++) {
+    s = stepCharacter(s, { move, jump: jump && i === 0, walkSpeed: 16, jumpVelocity: 53 }, world, 1 / 60);
+  }
+  return s;
+};
+const landed = walk({ pos: [0, 10, 0], vy: 0, yaw: 0, grounded: false }, [0, 0], 120);
+assert.ok(landed.grounded && Math.abs(landed.pos[1] - 3) < 1e-6, "falls and lands on the floor");
+assert.ok(Math.abs(walk(landed, [0, -1], 120).pos[2] + 8.5) < 0.01, "stops at a wall");
+assert.ok(Math.abs(walk(landed, [1, 0], 38).pos[1] - 4.5) < 0.01, "steps onto a 1.5 stud ledge");
+assert.ok(Math.abs(walk(landed, [-1, 0], 120).pos[0] + 7) < 0.01, "can't walk through a 5 stud box");
+let peak = 0;
+for (let s = walk(landed, [0, 0], 1, true), i = 0; i < 60; i++) {
+  s = walk(s, [0, 0], 1);
+  peak = Math.max(peak, s.pos[1] - 3);
+}
+assert.ok(peak > 6 && peak < 8.5, `jumps about JumpHeight (${peak.toFixed(2)})`);
+assert.ok(obbOverlap(obbOf("leg", at(0, 1, 0), [1, 2.1, 1]), world[0]), "a foot on the floor touches it");
+
+console.log(`play mode: ${expectations.length} checks passed, character controller ok`);

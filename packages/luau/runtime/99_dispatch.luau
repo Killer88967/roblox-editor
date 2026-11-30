@@ -53,6 +53,24 @@ function handlers.start(msg)
 	return {}
 end
 
+-- The player respawned: { op = "character", old = wire?, new = wire }
+function handlers.character(msg)
+	local player = rt.localPlayer
+	local old = rt.fromWire(msg.old)
+	local new = rt.fromWire(msg.new)
+	if old then
+		rt.fireEvent(idOf(player), "CharacterRemoving", old)
+		pcall(old.Destroy, old)
+	end
+	for _, entry in rt.runnableScripts(idOf(new)) do
+		rt.runScript(entry.script, entry.context)
+	end
+	rt.fireEvent(idOf(player), "CharacterAdded", new)
+	rt.fireEvent(idOf(player), "CharacterAppearanceLoaded", new)
+	rt.runDeferred()
+	return {}
+end
+
 -- { op = "step", dt = seconds }
 function handlers.step(msg)
 	local step = math.clamp(msg.dt or 1 / 60, 0, 0.25)
