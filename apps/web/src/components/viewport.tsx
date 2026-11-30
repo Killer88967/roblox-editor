@@ -1,12 +1,13 @@
 "use client";
 
-import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
+import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Bounds, Edges, OrbitControls, TransformControls } from "@react-three/drei";
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import * as THREE from "three";
 import { useEditor } from "@/stores/editor";
 import { afterEvent, playSession } from "@/stores/play";
 import { PlayController } from "./play-controller";
+import { updateBillboards } from "@/lib/gui/billboards";
 import { TouchControls } from "./touch-controls";
 import { viewportApi } from "@/lib/viewport-api";
 import { materialLook } from "@/lib/materials";
@@ -257,6 +258,15 @@ function Decals({ part }: { part: RenderPart }) {
       ))}
     </>
   );
+}
+
+/** Moves the BillboardGuis drawn over the view to follow their parts and the camera. */
+function BillboardTracker() {
+  useFrame((state) => {
+    const { nodes, parts } = useEditor.getState();
+    updateBillboards(state.camera, state.size, nodes, parts);
+  });
+  return null;
 }
 
 /** Lets cloud saves grab a small preview image of the current view. */
@@ -732,6 +742,7 @@ export function Viewport() {
         <BoxSelect onRect={setRect} />
         <ThumbnailCapture />
         <PlayController />
+        <BillboardTracker />
       </Canvas>
       <GuiOverlay />
       {playing && coarse && <TouchControls />}

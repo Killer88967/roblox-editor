@@ -73,7 +73,7 @@ A script that runs for 5 seconds without yielding is stopped with Roblox's timeo
 ## Not yet
 
 Real physics (unanchored parts don't fall; the character is moved by a simple controller,
-not simulated), raycasts, animations, sounds, BillboardGui and SurfaceGui, HTTP requests,
+not simulated), raycasts, animations, sounds, SurfaceGui (BillboardGuis are drawn, without being hidden behind walls), HTTP requests,
 `require(assetId)`, and more than one player.
 
 ## How it works
