@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { loadWasm, WasmEditor } from "@/lib/wasm";
 import { PlaySession } from "@/lib/play/session";
+import { controls, resetControls } from "@/lib/play/controls";
 import type { OutputKind } from "@/lib/play/host";
 import { cssFont } from "@/lib/gui/fonts";
 import { absoluteRects, layoutScreens } from "@/lib/gui/layout";
@@ -136,7 +137,11 @@ const typing = (target: EventTarget | null) =>
 
 function listenForKeys() {
   const handle = (state: "Begin" | "End") => (e: KeyboardEvent) => {
-    if (!session || e.repeat || typing(e.target)) return;
+    if (!session) return;
+    // The character controller sees held keys (key-ups always count, so nothing sticks).
+    if (state === "End") controls.keys.delete(e.code);
+    if (e.repeat || typing(e.target)) return;
+    if (state === "Begin") controls.keys.add(e.code);
     const key = keyCode(e.code);
     if (!key) return;
     session.input(state, "Keyboard", key);
@@ -146,9 +151,12 @@ function listenForKeys() {
   const up = handle("End");
   window.addEventListener("keydown", down);
   window.addEventListener("keyup", up);
+  window.addEventListener("blur", resetControls);
   return () => {
     window.removeEventListener("keydown", down);
     window.removeEventListener("keyup", up);
+    window.removeEventListener("blur", resetControls);
+    resetControls();
   };
 }
 
@@ -224,6 +232,7 @@ export const usePlay = create<PlayState>()((set, get) => ({
         statics: WasmEditor,
         output: log,
         textSize: measureText,
+        userId: useEditor.getState().playerUserId,
         onReady: (s) => layoutPlayerGui(copy, s),
         touch: typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches,
       });
@@ -237,6 +246,7 @@ export const usePlay = create<PlayState>()((set, get) => ({
     setPlayExitHandler(cleanup);
     useEditor.getState().enterPlay(copy);
     set({ status: "running", playerGui: session.playerGui, hiddenId: session.host.nilId });
+    log("info", `Player1 joined (UserId ${useEditor.getState().playerUserId})`);
     session.host.dirty = false;
     removeInput = listenForKeys();
     flushOutput();

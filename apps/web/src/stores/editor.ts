@@ -35,11 +35,25 @@ export type Snap = {
   rotate: number;
 };
 
-type Autosave = { fileName: string; savedAt: number; bytes: Uint8Array };
+type Autosave = { fileName: string; savedAt: number; bytes: Uint8Array; userId?: number };
+
+/**
+ * The play-mode player's UserId: random per opened file (a new one each time a file is
+ * opened), kept by autosave, and fixed per cloud project. Like a real account's id, so
+ * scripts can key data on it.
+ */
+const newUserId = () => 100_000_000 + Math.floor(Math.random() * 8_900_000_000);
+function projectUserId(projectId: string) {
+  let h = 2166136261;
+  for (const ch of projectId) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  return 100_000_000 + (h % 4_000_000_000);
+}
 
 type EditorState = {
   editor: WasmEditor | null;
   fileName: string;
+  /** Player1's UserId in play mode (see newUserId). */
+  playerUserId: number;
   rootId: string | null;
   nodes: Map<string, NodeInfo>;
   parts: Map<string, RenderPart>;
@@ -222,7 +236,12 @@ export const useEditor = create<EditorState>()((set, get) => {
       const editor = editEditor();
       if (!editor || cloud?.readOnly) return;
       try {
-        const save: Autosave = { fileName, savedAt: Date.now(), bytes: editor.save("binary") };
+        const save: Autosave = {
+          fileName,
+          savedAt: Date.now(),
+          bytes: editor.save("binary"),
+          userId: get().playerUserId,
+        };
         idbSet(autosaveKey(cloud?.projectId), save).catch(() => {});
         // New work replaces whatever was offered for restore.
         set({ restorable: null });
@@ -369,6 +388,7 @@ export const useEditor = create<EditorState>()((set, get) => {
   return {
     editor: null,
     fileName: "",
+    playerUserId: newUserId(),
     rootId: null,
     nodes: new Map(),
     parts: new Map(),
@@ -410,7 +430,10 @@ export const useEditor = create<EditorState>()((set, get) => {
           const editor = WasmEditor.fromRojo(files);
           const warnings = editor.takeWarnings();
           get().editor?.free();
-          set(fresh(editor, file.name.replace(/\.zip$/i, ".rbxl")));
+          set({
+            ...fresh(editor, file.name.replace(/\.zip$/i, ".rbxl")),
+            playerUserId: newUserId(),
+          });
           if (warnings.length) {
             const more = warnings.length > 3 ? ` (+${warnings.length - 3} more)` : "";
             set({ error: `Imported with warnings: ${warnings.slice(0, 3).join("; ")}${more}` });
@@ -420,7 +443,7 @@ export const useEditor = create<EditorState>()((set, get) => {
         const editor = new WasmEditor(bytes);
         get().editor?.free();
         // Opening a file inside a cloud project replaces its contents until you save.
-        set({ ...fresh(editor, file.name), unsaved: !!get().cloud });
+        set({ ...fresh(editor, file.name), unsaved: !!get().cloud, playerUserId: newUserId() });
       } catch (e) {
         set({ error: `Couldn't open ${file.name}: ${message(e)}` });
       }
@@ -430,7 +453,7 @@ export const useEditor = create<EditorState>()((set, get) => {
       get().exitPlay();
       await loadWasm();
       get().editor?.free();
-      set(fresh(WasmEditor.empty(), "Untitled.rbxl"));
+      set({ ...fresh(WasmEditor.empty(), "Untitled.rbxl"), playerUserId: newUserId() });
     },
 
     save(ext) {
@@ -706,7 +729,13 @@ export const useEditor = create<EditorState>()((set, get) => {
       try {
         const editor = new WasmEditor(bytes);
         get().editor?.free();
-        set({ ...fresh(editor, fileName), cloud, unsaved: false, restorable: null });
+        set({
+          ...fresh(editor, fileName),
+          cloud,
+          unsaved: false,
+          restorable: null,
+          playerUserId: cloud ? projectUserId(cloud.projectId) : newUserId(),
+        });
         if (cloud?.readOnly) set({ tool: "select" });
       } catch (e) {
         set({ error: `Couldn't open ${fileName}: ${message(e)}` });
@@ -719,6 +748,7 @@ export const useEditor = create<EditorState>()((set, get) => {
       get().editor?.free();
       set({
         ...fresh(WasmEditor.empty(), `${cloud.name}.rbxl`),
+        playerUserId: projectUserId(cloud.projectId),
         cloud,
         unsaved: false,
         restorable: null,
@@ -832,7 +862,12 @@ export const useEditor = create<EditorState>()((set, get) => {
         await loadWasm();
         const editor = new WasmEditor(saved.bytes);
         get().editor?.free();
-        set({ ...fresh(editor, saved.fileName), restorable: null, unsaved: !!cloud });
+        set({
+          ...fresh(editor, saved.fileName),
+          restorable: null,
+          unsaved: !!cloud,
+          playerUserId: saved.userId ?? (cloud ? projectUserId(cloud.projectId) : newUserId()),
+        });
       } catch (e) {
         set({ error: `Couldn't restore: ${message(e)}`, restorable: null });
       }

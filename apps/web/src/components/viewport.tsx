@@ -6,6 +6,8 @@ import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from
 import * as THREE from "three";
 import { useEditor } from "@/stores/editor";
 import { afterEvent, playSession } from "@/stores/play";
+import { PlayController } from "./play-controller";
+import { TouchControls } from "./touch-controls";
 import { viewportApi } from "@/lib/viewport-api";
 import { materialLook } from "@/lib/materials";
 import { useAssetTexture } from "@/lib/asset-textures";
@@ -691,6 +693,8 @@ export function Viewport() {
   const nodes = useEditor((s) => s.nodes);
   const selection = useEditor((s) => s.selection);
   const rootId = useEditor((s) => s.rootId);
+  const playing = useEditor((s) => s.playing);
+  const coarse = useCoarsePointer();
   const down = useRef<{ x: number; y: number } | null>(null);
   const [rect, setRect] = useState<Rect | null>(null);
 
@@ -727,8 +731,10 @@ export function Viewport() {
         <TransformGizmo affected={affected} />
         <BoxSelect onRect={setRect} />
         <ThumbnailCapture />
+        <PlayController />
       </Canvas>
       <GuiOverlay />
+      {playing && coarse && <TouchControls />}
       {rect && (
         <div
           className="pointer-events-none absolute border border-blue-400 bg-blue-400/15"

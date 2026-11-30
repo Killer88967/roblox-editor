@@ -24,6 +24,7 @@ export class PlaySession {
     editor: PlayEditor,
     statics: PlayStatics,
     options: Omit<HostOptions, "rects" | "viewport">,
+    userId: number,
   ) {
     this.output = options.output;
     this.host = new PlayHost(editor, statics, {
@@ -31,7 +32,7 @@ export class PlaySession {
       rects: () => this.rects,
       viewport: () => this.viewport,
     });
-    const { player, playerGui } = this.host.setupPlayer();
+    const { player, playerGui } = this.host.setupPlayer("Player1", userId);
     this.player = player;
     this.playerGui = playerGui;
   }
@@ -48,14 +49,18 @@ export class PlaySession {
     touch?: boolean;
     /** Seconds a script may run without yielding before it's stopped (default 5). */
     timeout?: number;
+    /** The local player's UserId (default 1). */
+    userId?: number;
     /** Called once the player is set up, before any script runs (e.g. to lay out PlayerGui). */
     onReady?: (session: PlaySession) => void;
     bytes?: BufferSource;
   }): Promise<PlaySession> {
-    const session = new PlaySession(options.editor, options.statics, {
-      output: options.output,
-      textSize: options.textSize,
-    });
+    const session = new PlaySession(
+      options.editor,
+      options.statics,
+      { output: options.output, textSize: options.textSize },
+      options.userId ?? 1,
+    );
     session.vm = await LuauVM.create({
       bytes: options.bytes,
       onHost: (message) => session.host.handle(message),
@@ -89,6 +94,22 @@ export class PlaySession {
   /** A GUI event from the overlay, e.g. ("MouseButton1Click"). `args` are plain values. */
   gui(id: string, event: string, args?: unknown[]) {
     this.send({ op: "gui", id, event, args });
+  }
+
+  /** Fires an instance's event with plain or instance (wire) arguments. */
+  fire(id: string, event: string, args?: unknown[]) {
+    this.send({ op: "gui", id, event, args });
+  }
+
+  /** A new character for the player; the runtime removes `old` and runs the new one's scripts. */
+  respawn(old: string | undefined) {
+    const character = this.host.respawnCharacter();
+    if (!character) return;
+    this.send({
+      op: "character",
+      old: old ? this.host.wire(old) : null,
+      new: this.host.wire(character),
+    });
   }
 
   /** A TextBox's text typed in the overlay. */
