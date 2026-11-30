@@ -144,7 +144,8 @@ export function mouseLockAllowed() {
   const v =
     starter && editor
       ? (editor.property(starter, "EnableMouseLockOption") as
-          { type?: string; value?: unknown } | undefined)
+          | { type?: string; value?: unknown }
+          | undefined)
       : undefined;
   return !(v?.type === "Bool" && v.value === false);
 }
@@ -188,6 +189,9 @@ function flushOutput() {
   pending = [];
   usePlay.setState((s) => ({ output: [...s.output, ...lines].slice(-MAX_LINES) }));
 }
+
+/** Writes a line to the Output panel. */
+export const playLog = (kind: OutputKind, text: string) => log(kind, text);
 
 function log(kind: OutputKind, text: string) {
   pending.push({ id: nextLineId++, kind, text, time: clock() });

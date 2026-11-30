@@ -295,6 +295,8 @@ send({ op: "mouse", x: 640, y: 360, dx: 5, dy: -3 });
 send({ op: "eval", source: `local uis = game:GetService("UserInputService") print("delta", uis:GetMouseDelta()) uis.MouseBehavior = Enum.MouseBehavior.LockCenter` });
 const uisId = host.descendants(editor.rootId()).find((id) => host.node(id)?.class === "UserInputService");
 assert.equal(editor.property(uisId, "MouseBehavior")?.value, 1, "MouseBehavior is mirrored for the client");
+// Sounds: Stop rewinds, PlayLocalSound plays.
+send({ op: "eval", source: `local s = Instance.new("Sound") s.SoundId = "rbxassetid://1" s.Parent = workspace s.TimePosition = 3 s:Play() print("sound playing", s.Playing) s:Stop() print("sound stopped", s.Playing, s.TimePosition) game:GetService("SoundService"):PlayLocalSound(s) print("local sound", s.Playing)` });
 // Damage, death and a respawn (what the client controller does after RespawnTime).
 send({ op: "eval", source: `local h = workspace.Player1.Humanoid h:TakeDamage(30) h.Health = 0 h.Health = 0` });
 const firstCharacter = host.descendants(editor.rootId()).find((id) => host.node(id)?.class === "Model" && host.node(id)?.name === "Player1");
@@ -356,6 +358,9 @@ const expectations = [
   "print: in box RayFloor",
   "print: character added Player1 100 HumanoidRootPart true",
   "print: delta 5, -3",
+  "print: sound playing true",
+  "print: sound stopped false 0",
+  "print: local sound true",
   "print: health 70",
   "print: died 0",
   "print: removing Player1",

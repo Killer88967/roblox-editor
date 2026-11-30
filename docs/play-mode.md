@@ -68,6 +68,14 @@ A script that runs for 5 seconds without yielding is stopped with Roblox's timeo
   a part's CFrame teleports it; setting `AssemblyLinearVelocity` launches it.
   `CustomPhysicalProperties` sets density, friction and elasticity. Contacts between parts
   fire `Touched` / `TouchEnded`.
+- **Sounds** (Web Audio): a Sound in Workspace, SoundService, PlayerGui or the character
+  plays while `Playing` is true, with `Volume`, `PlaybackSpeed`, `Looped` and
+  `TimePosition` (written back as it plays; Pause/Resume continue where it was, Stop
+  rewinds). Sounds in a part or attachment are 3D (quieter with distance between
+  `RollOffMinDistance` and `RollOffMaxDistance`, panned around the camera). `Loaded`,
+  `TimeLength`, `IsLoaded` and `Ended` work, and `SoundService:PlayLocalSound` plays.
+  Audio comes through the asset proxy, so it needs you to be signed in (accounts on) and
+  the audio to be downloadable; others stay silent with one warning each.
 - **Touched / TouchEnded** fire between the character's parts and parts with `CanTouch`.
 - **Health**: setting `Humanoid.Health` fires `HealthChanged`, and `Died` once at 0;
   falling below -500 kills. The character respawns after 5 seconds (`CharacterRemoving`,

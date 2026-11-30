@@ -1,6 +1,13 @@
 packages:
   - "apps/*"
   - "packages/*"
+
 allowBuilds:
   "@prisma/engines": false
   prisma: false
+
+minimumReleaseAgeExclude:
+  - "@aws-sdk/client-s3@3.1181.0"
+  - "@aws-sdk/s3-request-presigner@3.1181.0"
+  - "@tanstack/react-virtual@3.14.31"
+  - "@tanstack/virtual-core@3.19.16"

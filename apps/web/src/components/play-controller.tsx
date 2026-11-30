@@ -4,7 +4,9 @@ import { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { useEditor } from "@/stores/editor";
-import { playSession } from "@/stores/play";
+import { playLog, playSession } from "@/stores/play";
+import { PlayAudio, type SoundState } from "@/lib/play/audio";
+import { assetIdOf, assetUrl } from "@/lib/asset-id";
 import { controls, jumpHeld, lockPointer, moveInput } from "@/lib/play/controls";
 import {
   aabbOf,
@@ -178,6 +180,86 @@ type ClientState = {
   flags: Map<string, { collide: boolean; touch: boolean }>;
 };
 
+/** A property's plain value from the play copy (for event arguments). */
+function editorValue(id: string, key: string) {
+  const v = useEditor.getState().editor?.property(id, key) as Value | undefined;
+  return v && "value" in v ? (v.value as unknown) : null;
+}
+
+/** Services where Sounds can play (with PlayerGui and the character). */
+const SOUND_HOMES = new Set(["Workspace", "SoundService"]);
+
+/** Plays every Sound whose Playing is on, where Sounds play, and writes back TimePosition. */
+function updateSounds(
+  audio: PlayAudio,
+  camera: THREE.Camera,
+  editor: { property(id: string, key: string): unknown },
+  nodes: Map<string, NodeInfo>,
+  parts: Map<string, RenderPart>,
+  rootId: string,
+  playerGui: string,
+  character: string | undefined,
+  ops: unknown[],
+) {
+  const pos = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+  const fwd = new THREE.Vector3();
+  camera.getWorldDirection(fwd);
+  const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+  audio.listener([pos.x, pos.y, pos.z], [fwd.x, fwd.y, fwd.z], [up.x, up.y, up.z]);
+
+  const alive = new Set<string>();
+  for (const [id, n] of nodes) {
+    if (n.class !== "Sound") continue;
+    // Only Sounds somewhere that plays them.
+    let home = false;
+    for (let cur = n.parent; cur && cur !== rootId; cur = nodes.get(cur)?.parent) {
+      if (cur === playerGui || cur === character) home = true;
+      const parentNode = nodes.get(cur);
+      if (parentNode?.parent === rootId && SOUND_HOMES.has(parentNode.class)) home = true;
+    }
+    if (!home) continue;
+    const playing = boolOf(editor.property(id, "Playing"), false);
+    if (!playing) {
+      audio.update(id, { playing: false } as SoundState);
+      continue;
+    }
+    alive.add(id);
+    // A Sound in a part (or an attachment in one) is 3D.
+    let position: SoundState["position"] = null;
+    for (let cur = n.parent, depth = 0; cur && depth < 2; cur = nodes.get(cur)?.parent, depth++) {
+      const p = parts.get(cur);
+      if (p) {
+        position = [p.matrix[12], p.matrix[13], p.matrix[14]];
+        break;
+      }
+      if (nodes.get(cur)?.class !== "Attachment") break;
+    }
+    const content = editor.property(id, "SoundId") as Value | undefined;
+    const raw = content && typeof content.value === "string" ? content.value : "";
+    const timePosition = numberOf(editor.property(id, "TimePosition"), 0);
+    const now = audio.update(id, {
+      assetId: assetIdOf(raw),
+      playing,
+      volume: numberOf(editor.property(id, "Volume"), 0.5),
+      speed: numberOf(editor.property(id, "PlaybackSpeed"), 1),
+      looped: boolOf(editor.property(id, "Looped"), false),
+      timePosition,
+      position,
+      rollOffMin: numberOf(editor.property(id, "RollOffMinDistance"), 10),
+      rollOffMax: numberOf(editor.property(id, "RollOffMaxDistance"), 10000),
+    });
+    if (now !== null && Math.abs(now - timePosition) > 0.1) {
+      ops.push({
+        type: "setProperty",
+        target: id,
+        key: "TimePosition",
+        value: { type: "Float64", value: now },
+      });
+    }
+  }
+  audio.prune(alive);
+}
+
 /** Rebuilds the physics world when parts were added, removed, (un)anchored or re-welded. */
 function scanWorld(
   ph: Physics,
@@ -234,6 +316,7 @@ export function PlayController() {
   const st = useRef<ClientState | null>(null);
   const wantLock = useRef(false);
   const physics = useRef<Physics | null>(null);
+  const audio = useRef<PlayAudio | null>(null);
 
   // The editor camera comes back as it was when play mode ends.
   useEffect(() => {
@@ -260,6 +343,59 @@ export function PlayController() {
     orbit.minDistance = 0.5;
     orbit.maxDistance = 128;
     st.current = null;
+
+    // Sounds (Web Audio). Browsers only start audio after a click or key press.
+    const sound = new PlayAudio({
+      url: (id) => {
+        const { assetsEnabled, cloud } = useEditor.getState();
+        return assetsEnabled ? assetUrl(id, cloud?.shareToken ?? null) : null;
+      },
+      loaded: (id, length) => {
+        const session = playSession();
+        if (!session || !useEditor.getState().nodes.has(id)) return;
+        session.host.write([
+          {
+            type: "setProperty",
+            target: id,
+            key: "TimeLength",
+            value: { type: "Float64", value: length },
+          },
+          {
+            type: "setProperty",
+            target: id,
+            key: "IsLoaded",
+            value: { type: "Bool", value: true },
+          },
+        ]);
+        const soundId = editorValue(id, "SoundId");
+        session.fire(id, "Loaded", [soundId]);
+      },
+      ended: (id) => {
+        const session = playSession();
+        if (!session || !useEditor.getState().nodes.has(id)) return;
+        session.host.write([
+          {
+            type: "setProperty",
+            target: id,
+            key: "Playing",
+            value: { type: "Bool", value: false },
+          },
+          {
+            type: "setProperty",
+            target: id,
+            key: "TimePosition",
+            value: { type: "Float64", value: 0 },
+          },
+        ]);
+        session.fire(id, "Ended", [editorValue(id, "SoundId")]);
+      },
+      warn: (message) => playLog("warn", message),
+    });
+    audio.current = sound;
+    const wake = () => sound.resume();
+    window.addEventListener("pointerdown", wake, true);
+    window.addEventListener("keydown", wake, true);
+    sound.resume();
 
     // Physics loads on first play (Rapier is only downloaded for play mode).
     const ph: Physics = {
@@ -305,6 +441,10 @@ export function PlayController() {
       document.removeEventListener("pointerlockchange", onLockChange);
       disposed = true;
       ph.world?.dispose();
+      window.removeEventListener("pointerdown", wake, true);
+      window.removeEventListener("keydown", wake, true);
+      sound.dispose();
+      audio.current = null;
       physics.current = null;
       lockPointer(false);
       controls.shiftLock = false;
@@ -675,6 +815,20 @@ export function PlayController() {
         }
       }
     }
+
+    // --- Sounds ------------------------------------------------------------------------
+    if (audio.current)
+      updateSounds(
+        audio.current,
+        camera,
+        editor,
+        nodes,
+        parts,
+        rootId,
+        session.playerGui,
+        character,
+        ops,
+      );
 
     // UserInputService.MouseBehavior = LockCenter: lock on the next click; unlock when done.
     const uis = nodes
