@@ -65,6 +65,10 @@ A script that runs for 5 seconds without yielding is stopped with Roblox's timeo
 - **Health**: setting `Humanoid.Health` fires `HealthChanged`, and `Died` once at 0;
   falling below -500 kills. The character respawns after 5 seconds (`CharacterRemoving`,
   then a new character with `CharacterAdded`).
+- **Raycasts**: `workspace:Raycast` with `RaycastParams` (Exclude/Include filters,
+  `RespectCanCollide`, `CanQuery`), the old `FindPartOnRay*` functions, and
+  `GetPartBoundsInBox` / `GetPartBoundsInRadius` / `GetPartsInPart` with `OverlapParams`.
+  Parts are tested as oriented boxes (balls and wedges too).
 - **Camera**: follows the character (drag to orbit, scroll/pinch to zoom) and writes its
   CFrame back to `workspace.CurrentCamera`. When a script sets `CameraType` to Scriptable
   (or Fixed), the view uses `CurrentCamera.CFrame` and `FieldOfView`, so menu cameras and
@@ -73,7 +77,7 @@ A script that runs for 5 seconds without yielding is stopped with Roblox's timeo
 ## Not yet
 
 Real physics (unanchored parts don't fall; the character is moved by a simple controller,
-not simulated), raycasts, animations, sounds, BillboardGui and SurfaceGui, HTTP requests,
+not simulated), Blockcast/Spherecast, animations, sounds, BillboardGui and SurfaceGui, HTTP requests,
 `require(assetId)`, and more than one player.
 
 ## How it works
