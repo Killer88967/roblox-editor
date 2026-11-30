@@ -9,7 +9,9 @@ import fs from "node:fs";
 import path from "node:path";
 
 const root = path.join(import.meta.dirname, "..");
-const api = JSON.parse(fs.readFileSync(path.join(root, "apps/web/src/data/roblox-api.json"), "utf8"));
+const api = JSON.parse(
+  fs.readFileSync(path.join(root, "apps/web/src/data/roblox-api.json"), "utf8"),
+);
 const out = path.join(root, "packages/luau/types/roblox.d.luau");
 
 const classes = new Set(Object.keys(api.classes));
@@ -17,10 +19,19 @@ const enums = new Set(Object.keys(api.enums));
 const datatypes = new Set(Object.keys(api.datatypes));
 
 // Written by hand below instead of generated from the docs.
-const MANUAL = new Set(["RBXScriptSignal", "RBXScriptConnection", "EnumItem", "Enum", "Enums", "Instance"]);
+const MANUAL = new Set([
+  "RBXScriptSignal",
+  "RBXScriptConnection",
+  "EnumItem",
+  "Enum",
+  "Enums",
+  "Instance",
+]);
 
 const KEYWORDS = new Set(
-  "and break do else elseif end false for function if in local nil not or repeat return then true until while".split(" "),
+  "and break do else elseif end false for function if in local nil not or repeat return then true until while".split(
+    " ",
+  ),
 );
 // Docs names like "Left Tangent" become "LeftTangent"; keywords get a trailing "_".
 const param = (name) => {
@@ -97,7 +108,8 @@ function params(list = [], inType = false) {
     .map(([name, type, def]) => {
       if (name.endsWith("...")) return inType ? `...${luauType(type)}` : `...: ${luauType(type)}`;
       let t = luauType(type);
-      if (def !== undefined && !t.endsWith("?") && t !== "any") t = /[|>]/.test(t) ? `(${t})?` : `${t}?`;
+      if (def !== undefined && !t.endsWith("?") && t !== "any")
+        t = /[|>]/.test(t) ? `(${t})?` : `${t}?`;
       return `${param(name)}: ${t}`;
     })
     .join(", ");
@@ -118,7 +130,8 @@ function classBody(members, extra = []) {
     if (seen.has(m.n) && m.k !== "m") continue;
     seen.add(m.n);
     if (m.k === "p") lines.push(`\t${m.n}: ${luauType(m.t)}`);
-    else if (m.k === "e") lines.push(`\t${m.n}: RBXScriptSignal<${(m.p ?? []).map((p) => luauType(p[1])).join(", ")}>`);
+    else if (m.k === "e")
+      lines.push(`\t${m.n}: RBXScriptSignal<${(m.p ?? []).map((p) => luauType(p[1])).join(", ")}>`);
     else if (m.k === "c") lines.push(`\t${m.n}: ${fnType(m)}`);
     else if (m.k === "m") {
       const p = params(m.p);
@@ -164,7 +177,11 @@ const OPERATORS = {
     "__add(self, other: Vector3): CFrame",
     "__sub(self, other: Vector3): CFrame",
   ],
-  UDim2: ["__add(self, other: UDim2): UDim2", "__sub(self, other: UDim2): UDim2", "__unm(self): UDim2"],
+  UDim2: [
+    "__add(self, other: UDim2): UDim2",
+    "__sub(self, other: UDim2): UDim2",
+    "__unm(self): UDim2",
+  ],
   UDim: ["__add(self, other: UDim): UDim", "__sub(self, other: UDim): UDim", "__unm(self): UDim"],
 };
 
@@ -200,7 +217,9 @@ for (const name of enumList) {
   parts.push(declareType(`Enum${name}_INTERNAL`, "Enum", items.join("\n")));
 }
 const enumFields = enumList.map((n) => `\t${n}: Enum${n}_INTERNAL`);
-parts.push(declareType("Enums", null, [...enumFields, "\tfunction GetEnums(self): { Enum }"].join("\n")));
+parts.push(
+  declareType("Enums", null, [...enumFields, "\tfunction GetEnums(self): { Enum }"].join("\n")),
+);
 
 // Datatypes: members on a class, constructors on a global table of the same name.
 for (const name of [...datatypes].sort()) {

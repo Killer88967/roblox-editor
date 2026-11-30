@@ -35,7 +35,12 @@ function syncPlace() {
     sentSources.clear();
     post({
       type: "place",
-      nodes: list.map((n) => ({ id: n.id, parent: n.parent ?? null, class: n.class, name: n.name })),
+      nodes: list.map((n) => ({
+        id: n.id,
+        parent: n.parent ?? null,
+        class: n.class,
+        name: n.name,
+      })),
     });
   }
   for (const n of list) {

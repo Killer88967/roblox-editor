@@ -144,8 +144,7 @@ export function mouseLockAllowed() {
   const v =
     starter && editor
       ? (editor.property(starter, "EnableMouseLockOption") as
-          | { type?: string; value?: unknown }
-          | undefined)
+          { type?: string; value?: unknown } | undefined)
       : undefined;
   return !(v?.type === "Bool" && v.value === false);
 }

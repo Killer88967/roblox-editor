@@ -53,7 +53,8 @@ self.onmessage = (e: MessageEvent<TypecheckRequest>) => {
       // A crash inside the checker leaves it unusable: start over next time.
       console.warn("Luau type checker:", err);
       analyzer = null;
-      if (msg.type === "check") self.postMessage({ id: msg.id, problems: [] } satisfies TypecheckResponse);
+      if (msg.type === "check")
+        self.postMessage({ id: msg.id, problems: [] } satisfies TypecheckResponse);
     }
   });
 };

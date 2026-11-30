@@ -40,7 +40,9 @@ export function attachLuauEditor(monaco: Monaco, code: CodeEditor) {
         p.message.startsWith("Unknown global") ||
         own.some(
           (m: { startLineNumber: number; startColumn: number; endColumn: number }) =>
-            m.startLineNumber === p.line && m.startColumn >= p.column && m.endColumn <= Math.max(p.endColumn, p.column + 1),
+            m.startLineNumber === p.line &&
+            m.startColumn >= p.column &&
+            m.endColumn <= Math.max(p.endColumn, p.column + 1),
         );
       const markers = problems
         .filter((p) => !covered(p))
