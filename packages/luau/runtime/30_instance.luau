@@ -60,6 +60,12 @@ local fromWireTypes = {
 	BrickColor = function(v)
 		return dt.BrickColor.new(v)
 	end,
+	PhysicalProperties = function(v)
+		if v == nil then
+			return nil
+		end
+		return dt.PhysicalProperties.new(v.density, v.friction, v.elasticity, v.frictionWeight, v.elasticityWeight, v.acousticAbsorption)
+	end,
 }
 
 function rt.fromWire(w)
@@ -126,6 +132,16 @@ local toWireTypes = {
 	end,
 	BrickColor = function(b)
 		return { number = b.Number, color = { b.Color.R, b.Color.G, b.Color.B } }
+	end,
+	PhysicalProperties = function(p)
+		return {
+			density = p.Density,
+			friction = p.Friction,
+			elasticity = p.Elasticity,
+			frictionWeight = p.FrictionWeight,
+			elasticityWeight = p.ElasticityWeight,
+			acousticAbsorption = p.AcousticAbsorption,
+		}
 	end,
 }
 

@@ -118,3 +118,12 @@ local speed: number = Config.Speed`);
 assert.deepEqual(afterEdit.map((d) => [d.line, d.message]), [[3, "Expected this to be 'number', but got 'string'"]]);
 
 console.log(`type checker: place types and require work (${placeProblems.length} problems as expected)`);
+
+// Deeply nested code used to overflow the stack (and break every check after it), and the
+// checker's recursion limit escaped as an exception. Both now come back as problems.
+const deep = analyzer.check("deep", `local s = ${Array(400).fill('"a"').join(" .. ")}`);
+assert.ok(deep.some((d) => d.message.startsWith("Code is too complex")));
+const nested = analyzer.check("nested", `local t = ${"{ a = ".repeat(60)}1${" }".repeat(60)}`);
+assert.ok(nested.some((d) => d.message.startsWith("Type checking stopped")));
+assert.deepEqual(analyzer.check("after", `--!strict\nlocal n: number = "x"`).length, 1);
+console.log("type checker: deep code doesn't crash it");

@@ -489,6 +489,44 @@ const EXPR_BEFORE = new Set([
   "until",
 ]);
 
+/** Tokens that can appear inside a type's `<` … `>` (`Map<string, { number }?>`). */
+const TYPE_TOKENS = new Set([
+  ",",
+  ".",
+  "?",
+  "<",
+  ">",
+  "(",
+  ")",
+  "{",
+  "}",
+  "[",
+  "]",
+  ":",
+  "|",
+  "&",
+  "...",
+  "->",
+]);
+
+/** Whether the `>` at token i closes a generic type (`x: Array<string>, y`) rather than comparing. */
+function closesGeneric(toks: Tok[], i: number) {
+  let depth = 0;
+  for (let k = i; k >= 0 && toks[k].line === toks[i].line; k--) {
+    const t = toks[k];
+    if (t.k === "op" && t.v === ">") depth++;
+    else if (t.k === "op" && t.v === "<") {
+      if (--depth === 0) return toks[k - 1]?.k === "name";
+    } else if (t.k === "op" ? !TYPE_TOKENS.has(t.v) : t.k !== "name" && t.k !== "str") {
+      return false;
+    }
+  }
+  return false;
+}
+
+/** Keywords that always start a statement, so can't follow a block's `return`. */
+const STATEMENT_KW = new Set(["local", "for", "while", "repeat", "return", "break", "do"]);
+
 const expectedFor = (o: Open) =>
   o.kind in OPENERS
     ? `'${OPENERS[o.kind]}'`
@@ -509,6 +547,8 @@ function blocks(toks: Tok[], lineCount: number, interior: Set<number>) {
   const lineDepth: (number | null)[] = new Array(lineCount + 1).fill(null);
   const firstTok: number[] = new Array(lineCount + 1).fill(-1);
   let elseEndedExpr = false;
+  /** Blocks (opener token, or -1 for the script) that already hit `return`. */
+  const returned = new Set<number>();
   /** Lines that continue the previous line's expression (`:Method()` chains, operators). */
   const continued = new Set<number>();
 
@@ -596,7 +636,7 @@ function blocks(toks: Tok[], lineCount: number, interior: Set<number>) {
 
     if (t.k === "op") {
       // An operator or `=` with nothing after it: `return x +` then `end`.
-      if (NEEDS_OPERAND.has(t.v)) {
+      if (NEEDS_OPERAND.has(t.v) && !(t.v === ">" && closesGeneric(toks, i))) {
         const next = toks[i + 1];
         if (
           !next ||
@@ -617,6 +657,40 @@ function blocks(toks: Tok[], lineCount: number, interior: Set<number>) {
 
     const prev = toks[i - 1];
     const topKind = stack[stack.length - 1]?.kind;
+
+    // `return` has to be the last statement in its block: `return M` then more code.
+    let block: Open | undefined;
+    for (let k = stack.length - 1; k >= 0; k--) {
+      if (stack[k].kind !== "ifexpr") {
+        block = stack[k];
+        break;
+      }
+    }
+    const owner = block ? block.i : -1;
+    if (!block || BLOCKS.has(block.kind)) {
+      const startsStatement =
+        (STATEMENT_KW.has(t.v) && !(t.v === "do" && block?.needDo)) ||
+        (t.v === "function" &&
+          !!prev &&
+          (prev.k === "name" ||
+            prev.k === "num" ||
+            prev.k === "str" ||
+            (prev.k === "op" && prev.v in CLOSERS) ||
+            (prev.k === "kw" && /^(end|true|false|nil)$/.test(prev.v)))) ||
+        (t.v === "if" && !!prev && !EXPR_BEFORE.has(prev.v) && prev.v !== "return");
+      if (startsStatement && returned.has(owner)) {
+        returned.delete(owner);
+        problem(
+          t,
+          block
+            ? `Expected ${expectedFor(block)} (to close '${toks[block.i].v}' at line ${toks[block.i].line}), got '${t.v}'`
+            : `Expected <eof>, got '${t.v}'`,
+        );
+      }
+      if (t.v === "return") returned.add(owner);
+      if (t.v === "else" || t.v === "elseif") returned.delete(owner);
+    }
+
     switch (t.v) {
       case "function":
         stack.push({ i, kind: "function" });
@@ -947,8 +1021,19 @@ function index(code: string, masked: string, toks: Tok[], b: ReturnType<typeof b
     ) {
       typeNames.add(toks[i + 1].v);
       declTokens.add(i + 1);
+      // Skip the definition (`<T> = { Field: T }`): its names are types and fields.
+      let k = i + 2;
+      if (isOp(k, "<")) {
+        for (let depth = 0; k < N; k++) {
+          if (isOp(k, "<")) depth++;
+          else if (isOp(k, ">") && --depth === 0) break;
+        }
+        k++;
+      }
+      if (isOp(k, "=")) i = readType(k + 1) - 1;
       continue;
     }
+    if (t.k === "name" && t.v === "export" && toks[i + 1]?.v === "type") continue;
 
     if (isKw(i, "local")) {
       if (isKw(i + 1, "function") && toks[i + 2]?.k === "name") {

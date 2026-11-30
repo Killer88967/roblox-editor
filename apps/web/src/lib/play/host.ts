@@ -391,6 +391,11 @@ export class PlayHost {
         if (typeof w === "number") return { type, value: w };
         if (got === "EnumItem") return { type, value: Number(o.v) };
         return fail("EnumItem");
+      case "PhysicalProperties":
+        // nil goes back to the material's default physics.
+        if (w === null || w === undefined) return { type, value: null };
+        if (got === "PhysicalProperties") return { type, value: o.v } as Value;
+        return fail("PhysicalProperties");
     }
     if (got !== type) fail(type);
     return { type, value: o.v } as Value;
@@ -496,13 +501,22 @@ export class PlayHost {
       case "ViewportSize":
         if (node.class !== "Camera") break;
         return { k: "p", v: { $t: "Vector2", v: this.options.viewport?.() ?? [1280, 720] } };
+      case "Workspace":
+      case "workspace": {
+        // `game.Workspace`: an old property that's always the Workspace service.
+        if (node.class !== "DataModel") break;
+        const ws = this.children(id).find((c) => this.node(c)?.class === "Workspace");
+        return { k: "p", v: this.wire(ws) };
+      }
     }
     const value = this.editor.property(id, key) as Value | undefined;
     if (value) return { k: "p", v: this.toWire(value, node.class, key) };
     const meta = this.meta(node.class, key);
-    if (meta) return { k: "p", v: this.toWire(meta.default, node.class, key) };
+    if (meta?.default) return { k: "p", v: this.toWire(meta.default, node.class, key) };
     const child = this.children(id).find((c) => this.node(c)?.name === key);
     if (child) return { k: "c", v: this.wire(child) };
+    // A property with no value or default (an unset Ref) reads as nil.
+    if (meta) return { k: "p", v: null };
     return { k: "x" };
   }
 
@@ -525,7 +539,8 @@ export class PlayHost {
     if (!existing && !meta) {
       throw new HostError(`${key} is not a valid member of ${node.class} "${this.fullName(id)}"`);
     }
-    const type = existing?.type ?? meta?.type ?? meta?.default?.type;
+    const known = existing?.type === "Unsupported" ? undefined : existing?.type;
+    const type = known ?? meta?.type ?? meta?.default?.type;
     if (!type && !meta?.enum) throw new HostError(`Unable to assign property ${key}`);
     const value = this.coerce(w, key, type ?? "Enum", meta?.enum);
     if (existing && JSON.stringify(existing) === JSON.stringify(value)) return false;

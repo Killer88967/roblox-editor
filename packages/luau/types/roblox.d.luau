@@ -217,6 +217,8 @@ declare extern type EnumAlignType_INTERNAL extends Enum with
 	PrimaryAxisPerpendicular: EnumAlignType
 	PrimaryAxisLookAt: EnumAlignType
 	AllAxes: EnumAlignType
+	Parallel: EnumAlignType
+	Perpendicular: EnumAlignType
 end
 
 declare extern type EnumAlphaMode extends EnumItem with
@@ -811,6 +813,9 @@ declare extern type EnumAvatarUnificationMode extends EnumItem with
 end
 
 declare extern type EnumAvatarUnificationMode_INTERNAL extends Enum with
+	Default: EnumAvatarUnificationMode
+	Disabled: EnumAvatarUnificationMode
+	Enabled: EnumAvatarUnificationMode
 end
 
 declare extern type EnumAxis extends EnumItem with
@@ -1032,6 +1037,7 @@ declare extern type EnumCatalogCategoryFilter_INTERNAL extends Enum with
 	CommunityCreations: EnumCatalogCategoryFilter
 	Premium: EnumCatalogCategoryFilter
 	Recommended: EnumCatalogCategoryFilter
+	Collectibles: EnumCatalogCategoryFilter
 end
 
 declare extern type EnumCatalogSortAggregation extends EnumItem with
@@ -2167,6 +2173,7 @@ declare extern type EnumFont_INTERNAL extends Enum with
 	Arimo: EnumFont
 	ArimoBold: EnumFont
 	Unknown: EnumFont
+	GothamSemibold: EnumFont
 end
 
 declare extern type EnumFontSize extends EnumItem with
@@ -2280,12 +2287,23 @@ declare extern type EnumGearGenreSetting extends EnumItem with
 end
 
 declare extern type EnumGearGenreSetting_INTERNAL extends Enum with
+	AllGenres: EnumGearGenreSetting
+	MatchingGenreOnly: EnumGearGenreSetting
 end
 
 declare extern type EnumGearType extends EnumItem with
 end
 
 declare extern type EnumGearType_INTERNAL extends Enum with
+	MeleeWeapons: EnumGearType
+	RangedWeapons: EnumGearType
+	Explosives: EnumGearType
+	PowerUps: EnumGearType
+	NavigationEnhancers: EnumGearType
+	MusicalInstruments: EnumGearType
+	SocialItems: EnumGearType
+	BuildingTools: EnumGearType
+	Transport: EnumGearType
 end
 
 declare extern type EnumGenre extends EnumItem with
@@ -2923,6 +2941,107 @@ declare extern type EnumKeyCode_INTERNAL extends Enum with
 	ButtonDown: EnumKeyCode
 	ButtonLeft: EnumKeyCode
 	ButtonRight: EnumKeyCode
+	World0: EnumKeyCode
+	World1: EnumKeyCode
+	World2: EnumKeyCode
+	World3: EnumKeyCode
+	World4: EnumKeyCode
+	World5: EnumKeyCode
+	World6: EnumKeyCode
+	World7: EnumKeyCode
+	World8: EnumKeyCode
+	World9: EnumKeyCode
+	World10: EnumKeyCode
+	World11: EnumKeyCode
+	World12: EnumKeyCode
+	World13: EnumKeyCode
+	World14: EnumKeyCode
+	World15: EnumKeyCode
+	World16: EnumKeyCode
+	World17: EnumKeyCode
+	World18: EnumKeyCode
+	World19: EnumKeyCode
+	World20: EnumKeyCode
+	World21: EnumKeyCode
+	World22: EnumKeyCode
+	World23: EnumKeyCode
+	World24: EnumKeyCode
+	World25: EnumKeyCode
+	World26: EnumKeyCode
+	World27: EnumKeyCode
+	World28: EnumKeyCode
+	World29: EnumKeyCode
+	World30: EnumKeyCode
+	World31: EnumKeyCode
+	World32: EnumKeyCode
+	World33: EnumKeyCode
+	World34: EnumKeyCode
+	World35: EnumKeyCode
+	World36: EnumKeyCode
+	World37: EnumKeyCode
+	World38: EnumKeyCode
+	World39: EnumKeyCode
+	World40: EnumKeyCode
+	World41: EnumKeyCode
+	World42: EnumKeyCode
+	World43: EnumKeyCode
+	World44: EnumKeyCode
+	World45: EnumKeyCode
+	World46: EnumKeyCode
+	World47: EnumKeyCode
+	World48: EnumKeyCode
+	World49: EnumKeyCode
+	World50: EnumKeyCode
+	World51: EnumKeyCode
+	World52: EnumKeyCode
+	World53: EnumKeyCode
+	World54: EnumKeyCode
+	World55: EnumKeyCode
+	World56: EnumKeyCode
+	World57: EnumKeyCode
+	World58: EnumKeyCode
+	World59: EnumKeyCode
+	World60: EnumKeyCode
+	World61: EnumKeyCode
+	World62: EnumKeyCode
+	World63: EnumKeyCode
+	World64: EnumKeyCode
+	World65: EnumKeyCode
+	World66: EnumKeyCode
+	World67: EnumKeyCode
+	World68: EnumKeyCode
+	World69: EnumKeyCode
+	World70: EnumKeyCode
+	World71: EnumKeyCode
+	World72: EnumKeyCode
+	World73: EnumKeyCode
+	World74: EnumKeyCode
+	World75: EnumKeyCode
+	World76: EnumKeyCode
+	World77: EnumKeyCode
+	World78: EnumKeyCode
+	World79: EnumKeyCode
+	World80: EnumKeyCode
+	World81: EnumKeyCode
+	World82: EnumKeyCode
+	World83: EnumKeyCode
+	World84: EnumKeyCode
+	World85: EnumKeyCode
+	World86: EnumKeyCode
+	World87: EnumKeyCode
+	World88: EnumKeyCode
+	World89: EnumKeyCode
+	World90: EnumKeyCode
+	World91: EnumKeyCode
+	World92: EnumKeyCode
+	World93: EnumKeyCode
+	World94: EnumKeyCode
+	World95: EnumKeyCode
+	MouseBackButton: EnumKeyCode
+	MouseNoButton: EnumKeyCode
+	MouseX: EnumKeyCode
+	MouseY: EnumKeyCode
+	Unknown: EnumKeyCode
 end
 
 declare extern type EnumKeyCodeStringFormat extends EnumItem with
@@ -3263,6 +3382,11 @@ declare extern type EnumMeshType_INTERNAL extends Enum with
 	Cylinder: EnumMeshType
 	FileMesh: EnumMeshType
 	Brick: EnumMeshType
+	Prism: EnumMeshType
+	Pyramid: EnumMeshType
+	ParallelRamp: EnumMeshType
+	RightAngleRamp: EnumMeshType
+	CornerWedge: EnumMeshType
 end
 
 declare extern type EnumMessageType extends EnumItem with
@@ -3581,6 +3705,10 @@ end
 declare extern type EnumPathStatus_INTERNAL extends Enum with
 	Success: EnumPathStatus
 	NoPath: EnumPathStatus
+	ClosestNoPath: EnumPathStatus
+	ClosestOutOfRange: EnumPathStatus
+	FailStartNotEmpty: EnumPathStatus
+	FailFinishNotEmpty: EnumPathStatus
 end
 
 declare extern type EnumPathWaypointAction extends EnumItem with
@@ -4039,6 +4167,8 @@ end
 declare extern type EnumRaycastFilterType_INTERNAL extends Enum with
 	Exclude: EnumRaycastFilterType
 	Include: EnumRaycastFilterType
+	Blacklist: EnumRaycastFilterType
+	Whitelist: EnumRaycastFilterType
 end
 
 declare extern type EnumReadCapturesFromGalleryResult extends EnumItem with
@@ -4531,6 +4661,8 @@ declare extern type EnumSecurityCapability_INTERNAL extends Enum with
 	AvatarBehavior: EnumSecurityCapability
 	AvatarAppearance: EnumSecurityCapability
 	LoadUnownedAsset: EnumSecurityCapability
+	AssetRequire: EnumSecurityCapability
+	Avatar: EnumSecurityCapability
 end
 
 declare extern type EnumSelectionBehavior extends EnumItem with
@@ -4680,6 +4812,7 @@ end
 declare extern type EnumSortOrder_INTERNAL extends Enum with
 	Name: EnumSortOrder
 	LayoutOrder: EnumSortOrder
+	Custom: EnumSortOrder
 end
 
 declare extern type EnumStartCorner extends EnumItem with
@@ -4696,12 +4829,23 @@ declare extern type EnumStateObjectFieldType extends EnumItem with
 end
 
 declare extern type EnumStateObjectFieldType_INTERNAL extends Enum with
+	Boolean: EnumStateObjectFieldType
+	CFrame: EnumStateObjectFieldType
+	Color3: EnumStateObjectFieldType
+	Float: EnumStateObjectFieldType
+	Instance: EnumStateObjectFieldType
+	Random: EnumStateObjectFieldType
+	Vector2: EnumStateObjectFieldType
+	Vector3: EnumStateObjectFieldType
+	INVALID: EnumStateObjectFieldType
 end
 
 declare extern type EnumStatus extends EnumItem with
 end
 
 declare extern type EnumStatus_INTERNAL extends Enum with
+	Poison: EnumStatus
+	Confusion: EnumStatus
 end
 
 declare extern type EnumStepFrequency extends EnumItem with
@@ -4739,6 +4883,9 @@ declare extern type EnumStreamingPauseMode extends EnumItem with
 end
 
 declare extern type EnumStreamingPauseMode_INTERNAL extends Enum with
+	Default: EnumStreamingPauseMode
+	Disabled: EnumStreamingPauseMode
+	ClientPhysicsPause: EnumStreamingPauseMode
 end
 
 declare extern type EnumStrokeSizingMode extends EnumItem with
@@ -5102,6 +5249,8 @@ declare extern type EnumTechnology_INTERNAL extends Enum with
 	Compatibility: EnumTechnology
 	ShadowMap: EnumTechnology
 	Future: EnumTechnology
+	Legacy: EnumTechnology
+	Unified: EnumTechnology
 end
 
 declare extern type EnumTeleportMethod extends EnumItem with
@@ -5573,6 +5722,8 @@ declare extern type EnumUITheme extends EnumItem with
 end
 
 declare extern type EnumUITheme_INTERNAL extends Enum with
+	Light: EnumUITheme
+	Dark: EnumUITheme
 end
 
 declare extern type EnumUploadCaptureResult extends EnumItem with
@@ -6626,6 +6777,7 @@ declare extern type CFrame with
 	function components(self): ...any
 	function FuzzyEq(self, other: CFrame, epsilon: number?): boolean
 	function AngleBetween(self, other: CFrame): number
+	p: Vector3
 	function __mul(self, other: CFrame): CFrame
 	function __mul(self, other: Vector3): Vector3
 	function __add(self, other: Vector3): CFrame
@@ -13456,6 +13608,13 @@ declare function settings(): GlobalSettings
 declare function UserSettings(): UserSettings
 declare function version(): string
 declare function stats(): Stats
+declare Game: DataModel
+declare function Wait(seconds: number?): (number, number)
+declare function Delay(seconds: number, callback: (...any) -> ()): ()
+declare function Spawn(callback: (...any) -> ()): ()
+declare function ElapsedTime(): number
+declare function Version(): string
+declare function Stats(): Stats
 declare task: {
 	spawn: (functionOrThread: ((...any) -> ...any | any), ...any) -> any,
 	defer: (functionOrThread: ((...any) -> ...any | any), ...any) -> any,

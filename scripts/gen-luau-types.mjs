@@ -195,7 +195,8 @@ const parts = [
 const enumList = [...enums].sort();
 for (const name of enumList) {
   parts.push(declareType(`Enum${name}`, "EnumItem", ""));
-  const items = api.enums[name].map((item) => `\t${item}: Enum${name}`);
+  const all = [...api.enums[name], ...(api.deprecatedEnums[name] ?? [])];
+  const items = all.map((item) => `\t${item}: Enum${name}`);
   parts.push(declareType(`Enum${name}_INTERNAL`, "Enum", items.join("\n")));
 }
 const enumFields = enumList.map((n) => `\t${n}: Enum${n}_INTERNAL`);
@@ -256,6 +257,13 @@ declare function settings(): GlobalSettings
 declare function UserSettings(): UserSettings
 declare function version(): string
 declare function stats(): Stats
+declare Game: DataModel
+declare function Wait(seconds: number?): (number, number)
+declare function Delay(seconds: number, callback: (...any) -> ()): ()
+declare function Spawn(callback: (...any) -> ()): ()
+declare function ElapsedTime(): number
+declare function Version(): string
+declare function Stats(): Stats
 declare task: {
 ${api.libraries.task.map((f) => `\t${f.n}: ${fnType(f)},`).join("\n")}
 }`);

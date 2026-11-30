@@ -165,10 +165,15 @@ function fromSource(
       }
       const direct = resolveIn({ ...ctx, at: src.at }, text, depth + 1);
       if (direct) return direct;
-      // `a or b`, `a and b`: try the first operand.
-      const first = text.split(/\s+(?:or|and)\s+/)[0];
-      if (first !== text) {
-        const t = resolveIn({ ...ctx, at: src.at }, first, depth + 1);
+      // `a or b`: try `a`. `a and b` (and `a and b or c`): the value is `b` when it's set.
+      const either = text.split(/\s+or\s+/)[0];
+      const parts = either.split(/\s+and\s+/);
+      // `x:IsA("Plugin") and x or nil` is a Plugin when it's set.
+      const isA = parts.length > 1 && parts[0].match(/:IsA\s*\(?\s*["'](\w+)["']/)?.[1];
+      if (isA && ctx.api.classes[isA]) return { kind: "instance", className: isA };
+      const operand = parts.pop() ?? either;
+      if (operand !== text) {
+        const t = resolveIn({ ...ctx, at: src.at }, operand, depth + 1);
         if (t) return t;
       }
       return table();

@@ -150,4 +150,4 @@ link() { # link <output> <objects...>
 
 mkdir -p "$here/wasm"
 link luau.wasm "${play[@]}"
-link analysis.wasm "${analysis[@]}"
+link analysis.wasm "${analysis[@]}" -Wl,-z,stack-size=8388608

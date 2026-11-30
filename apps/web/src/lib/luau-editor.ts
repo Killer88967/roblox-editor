@@ -45,7 +45,10 @@ export function attachLuauEditor(monaco: Monaco, code: CodeEditor) {
       const markers = problems
         .filter((p) => !covered(p))
         .map((p) => ({
-          severity: monaco.MarkerSeverity.Error,
+          // The checker giving up on very complex code isn't a mistake in the script.
+          severity: p.message.startsWith("Type checking stopped")
+            ? monaco.MarkerSeverity.Info
+            : monaco.MarkerSeverity.Error,
           message: p.message,
           startLineNumber: p.line,
           startColumn: p.column,

@@ -15,11 +15,44 @@ export const REPLACEMENTS: Record<string, string> = {
   spawn: "task.spawn",
   delay: "task.delay",
   ypcall: "pcall",
+  Game: "game",
+  Spawn: "task.spawn",
+  Delay: "task.delay",
+  Wait: "task.wait",
+  Version: "version",
+  Stats: "stats",
+  ElapsedTime: "elapsedTime",
 };
 
+/** Methods every enum has: `Enum.Material:GetEnumItems()`. */
+const ENUM_METHODS = new Set(["GetEnumItems", "FromName", "FromValue"]);
+
+/** Globals TestEZ gives `.spec` modules. */
+export const TESTEZ_GLOBALS = [
+  "describe",
+  "it",
+  "expect",
+  "beforeAll",
+  "afterAll",
+  "beforeEach",
+  "afterEach",
+  "describeFOCUS",
+  "describeSKIP",
+  "itFOCUS",
+  "itSKIP",
+  "itFIXME",
+  "FOCUS",
+  "SKIP",
+  "FIXME",
+];
+
 /** Names that are always fine to use without declaring them. */
-function knownNames(api: Api, an: Analysis) {
-  const known = new Set<string>(["self", "_", "..."]);
+function knownNames(api: Api, an: Analysis, tree: Tree | null) {
+  // `continue` is only a keyword where it's a statement, so the tokenizer sees a name.
+  const known = new Set<string>(["self", "_", "...", "continue"]);
+  if (tree?.nodes.get(tree.scriptId)?.name.endsWith(".spec")) {
+    for (const n of TESTEZ_GLOBALS) known.add(n);
+  }
   for (const g of api.globals) known.add(g.n);
   for (const n of Object.keys(api.libraries)) known.add(n);
   for (const n of Object.keys(api.datatypes)) known.add(n);
@@ -70,7 +103,7 @@ export function diagnose(an: Analysis, tree: Tree | null, api: Api | null): Prob
   if (!api) return out;
 
   // Unknown and deprecated globals.
-  const known = knownNames(api, an);
+  const known = knownNames(api, an, tree);
   const deprecatedGlobals = new Set(api.globals.filter((g) => g.d).map((g) => g.n));
   for (const r of an.refs) {
     const t = toks[r];
@@ -138,7 +171,13 @@ export function diagnose(an: Analysis, tree: Tree | null, api: Api | null): Prob
         if (!api.enums[t.v]) problem(`${t.v} is not a valid member of "Enum"`, "warning");
         break;
       case "enum":
-        if (!api.enums[target.name]?.includes(t.v)) {
+        if (sep.v === ":" && ENUM_METHODS.has(t.v)) break;
+        if (api.deprecatedEnums[target.name]?.includes(t.v)) {
+          problem(`'Enum.${target.name}.${t.v}' is deprecated`, "hint", {
+            tag: "deprecated",
+            code: "deprecated",
+          });
+        } else if (!api.enums[target.name]?.includes(t.v)) {
           problem(`${t.v} is not a valid member of "Enum.${target.name}"`, "warning");
         }
         break;
@@ -196,7 +235,9 @@ export function diagnose(an: Analysis, tree: Tree | null, api: Api | null): Prob
             tag: "deprecated",
             code: "deprecated",
           });
-        } else if (sep.v === ":") {
+        } else if (sep.v === ":" && (target.id || target.className !== "Instance")) {
+          // A bare Instance (`FindFirstChild(name)`, a child made at runtime) could be any
+          // class, so its methods aren't checked.
           problem(`${t.v} is not a valid member of ${target.className}`, "warning");
         } else if (target.id) {
           const hasChild = tree.nodes
