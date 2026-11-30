@@ -11,6 +11,7 @@ import {
 import { REPLACEMENTS } from "./luau-diagnostics";
 import { analysisOf, rangeOf, treeFor, type Model, type Position, type Range } from "./luau-model";
 import { resolveExpression } from "./luau-resolve";
+import { registerSemanticTokens } from "./luau-semantic";
 import { loadApi, serviceNames } from "./roblox-api";
 
 const IDENT_ONLY = /^[A-Za-z_]\w*$/;
@@ -90,6 +91,7 @@ export function registerProviders(monaco: Monaco) {
   if (registered) return;
   registered = true;
   const L = monaco.languages;
+  registerSemanticTokens(monaco);
 
   L.registerDefinitionProvider("luau", {
     async provideDefinition(model: Model, position: Position) {
