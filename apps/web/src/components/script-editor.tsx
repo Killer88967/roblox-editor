@@ -174,7 +174,8 @@ export function ScriptEditor({ id }: { id: string }) {
             insertSpaces: false,
             automaticLayout: true,
             wordWrap: "on",
-            "semanticHighlighting.enabled": false,
+            // Colors for your own functions, parameters, modules… (lib/luau-semantic.ts).
+            "semanticHighlighting.enabled": true,
             bracketPairColorization: { enabled: true },
             guides: { bracketPairs: "active", indentation: true },
             stickyScroll: { enabled: true },

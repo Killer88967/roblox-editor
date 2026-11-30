@@ -4,9 +4,44 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { isScriptClass, useEditor } from "@/stores/editor";
 import { usePlay } from "@/stores/play";
+import { WasmEditor } from "@/lib/wasm";
 import type { NodeInfo } from "@/lib/types";
+import { ClassIcon } from "./class-icon";
 
-const ROW_HEIGHT = 28;
+const ROW_HEIGHT = 26;
+const INDENT = 14;
+
+/** Services in Studio's Explorer order. Other services are internal and hidden like Studio. */
+const STUDIO_SERVICES = [
+  "Workspace",
+  "Players",
+  "Lighting",
+  "MaterialService",
+  "NetworkClient",
+  "ReplicatedFirst",
+  "ReplicatedStorage",
+  "ServerScriptService",
+  "ServerStorage",
+  "StarterGui",
+  "StarterPack",
+  "StarterPlayer",
+  "Teams",
+  "SoundService",
+  "TextChatService",
+  "Chat",
+  "LocalizationService",
+  "TestService",
+  "VoiceChatService",
+];
+const SERVICE_ORDER = new Map(STUDIO_SERVICES.map((name, i) => [name, i]));
+
+const isServiceClass = (className: string) => {
+  try {
+    return WasmEditor.isServiceClass(className);
+  } catch {
+    return false;
+  }
+};
 /** Drag payload type for moving instances within the Explorer. */
 const DRAG_TYPE = "application/x-rbxe-ids";
 
@@ -103,28 +138,39 @@ function TreeRow({
         if (isScriptClass(node.class)) st.openScript(id);
         else st.startRename(id);
       }}
-      style={{ paddingLeft: depth * 12 + 4, height: ROW_HEIGHT }}
-      className={`flex cursor-default select-none items-center gap-1 rounded pr-2 text-sm ${
+      title={`${node.name} (${node.class})`}
+      style={{ paddingLeft: depth * INDENT + 2, height: ROW_HEIGHT }}
+      className={`flex cursor-default select-none items-center gap-1.5 pr-2 text-[13px] ${
         dropTarget
-          ? "bg-blue-500/30 ring-1 ring-blue-400"
+          ? "bg-[#0B5AAF]/50 ring-1 ring-[#4C9BFF]"
           : selected
-            ? "bg-blue-600/40"
-            : "hover:bg-white/5"
+            ? "bg-[#0B5AAF] text-white"
+            : "text-[#E2E2E2] hover:bg-white/[0.07]"
       }`}
     >
       <button
         type="button"
         aria-label={open ? "Collapse" : "Expand"}
-        className="h-full w-5 shrink-0 text-xs text-zinc-500"
+        className="flex h-full w-4 shrink-0 items-center justify-center text-[#A8A8A8]"
         onClick={(e) => {
           e.stopPropagation();
           if (hasChildren && !searching) toggle(id);
         }}
       >
-        {hasChildren ? (open || searching ? "▾" : "▸") : ""}
+        {hasChildren && (
+          <svg
+            viewBox="0 0 10 10"
+            width={9}
+            height={9}
+            aria-hidden
+            className={`transition-transform ${open || searching ? "rotate-90" : ""}`}
+          >
+            <path d="M3 1.5 7 5 3 8.5z" fill="currentColor" />
+          </svg>
+        )}
       </button>
+      <ClassIcon className={node.class} />
       {renaming ? <RenameBox name={node.name} /> : <span className="truncate">{node.name}</span>}
-      <span className="ml-auto shrink-0 pl-2 text-xs text-zinc-500">{node.class}</span>
     </div>
   );
 }
@@ -158,6 +204,7 @@ export function Explorer() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [allServices, setAllServices] = useState(false);
 
   const q = query.trim().toLowerCase();
   const search = useMemo(() => (q ? searchTree(nodes, q) : null), [nodes, q]);
@@ -168,10 +215,17 @@ export function Explorer() {
     const root = rootId ? nodes.get(rootId) : undefined;
     if (!root) return out;
     const shown = (id: string) => id !== hidden && (!search || search.visible.has(id));
-    const stack: Row[] = root.children
-      .filter(shown)
-      .map((id) => ({ id, depth: 0 }))
-      .reverse();
+    // Top level like Studio: its services in order, then other instances; internal
+    // services (TimerService, CSGDictionaryService, …) only with "Show all services".
+    const rank = (id: string) => {
+      const cls = nodes.get(id)?.class ?? "";
+      return SERVICE_ORDER.get(cls) ?? (isServiceClass(cls) ? Infinity : STUDIO_SERVICES.length);
+    };
+    const top = root.children
+      .filter((id) => shown(id) && (allServices || rank(id) !== Infinity))
+      .map((id, i) => ({ id, r: rank(id), i }))
+      .sort((a, b) => a.r - b.r || a.i - b.i);
+    const stack: Row[] = top.map(({ id }) => ({ id, depth: 0 })).reverse();
     while (stack.length) {
       const row = stack.pop()!;
       out.push(row);
@@ -185,7 +239,7 @@ export function Explorer() {
       }
     }
     return out;
-  }, [rootId, nodes, expanded, search, hidden]);
+  }, [rootId, nodes, expanded, search, hidden, allServices]);
 
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -214,8 +268,19 @@ export function Explorer() {
           onKeyDown={(e) => e.key === "Escape" && setQuery("")}
         />
         {search && <span className="shrink-0 text-xs text-zinc-500">{search.matches.size}</span>}
+        <button
+          type="button"
+          onClick={() => setAllServices((v) => !v)}
+          title={allServices ? "Hide internal services" : "Show all services"}
+          aria-pressed={allServices}
+          className={`shrink-0 rounded px-1.5 py-1 text-xs ${
+            allServices ? "bg-[#0B5AAF] text-white" : "bg-white/5 text-zinc-400 hover:bg-white/10"
+          }`}
+        >
+          All
+        </button>
       </div>
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto p-1">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto py-1">
         <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
           {virtualizer.getVirtualItems().map((item) => {
             const row = rows[item.index];

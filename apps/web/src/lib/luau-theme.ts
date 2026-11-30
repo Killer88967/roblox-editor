@@ -18,6 +18,12 @@ export const STUDIO = {
   property: "#61A1F1",
   self: "#F86D7C",
   type: "#84D6F7",
+  // Extra colors (Studio doesn't have these): from the analyzer, not the tokenizer.
+  parameter: "#E7B26D",
+  module: "#4EC9B0",
+  service: "#84D6F7",
+  constant: "#FF9E64",
+  global: "#D7A6FF",
   selection: "#0B5AAF",
   currentLine: "#2D3241",
   matchingWord: "#555555",
@@ -64,6 +70,13 @@ export function defineStudioTheme(monaco: Monaco) {
       { token: "function", foreground: hex(c.functionName) },
       { token: "method", foreground: hex(c.method) },
       { token: "property", foreground: hex(c.property) },
+      // Semantic tokens (lib/luau-semantic.ts).
+      { token: "function.global", foreground: hex(c.functionName), fontStyle: "italic" },
+      { token: "parameter", foreground: hex(c.parameter), fontStyle: "italic" },
+      { token: "namespace", foreground: hex(c.module) },
+      { token: "class", foreground: hex(c.service) },
+      { token: "variable.readonly", foreground: hex(c.constant) },
+      { token: "variable.global", foreground: hex(c.global), fontStyle: "italic" },
     ],
     colors: {
       "editor.background": c.background,
