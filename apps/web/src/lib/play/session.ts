@@ -122,8 +122,9 @@ export class PlaySession {
     this.send({ op: "input", state, type, key, processed });
   }
 
-  mouse(x: number, y: number) {
-    this.send({ op: "mouse", x, y });
+  /** The pointer moved; `dx`/`dy` while it's locked (UserInputService:GetMouseDelta). */
+  mouse(x: number, y: number, dx?: number, dy?: number) {
+    this.send({ op: "mouse", x, y, dx, dy });
   }
 
   /** A ClickDetector was clicked in the 3D view. */

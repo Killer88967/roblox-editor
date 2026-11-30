@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { loadWasm, WasmEditor } from "@/lib/wasm";
 import { PlaySession } from "@/lib/play/session";
-import { controls, resetControls } from "@/lib/play/controls";
+import { controls, resetControls, toggleShiftLock } from "@/lib/play/controls";
 import type { OutputKind } from "@/lib/play/host";
 import { cssFont } from "@/lib/gui/fonts";
 import { absoluteRects, layoutScreens } from "@/lib/gui/layout";
@@ -135,6 +135,20 @@ const typing = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || !!target.closest("input, textarea, select, .monaco-editor"));
 
+/** StarterPlayer.EnableMouseLockOption (on by default). */
+export function mouseLockAllowed() {
+  const { editor, nodes, rootId } = useEditor.getState();
+  const starter = nodes
+    .get(rootId ?? "")
+    ?.children.find((id) => nodes.get(id)?.class === "StarterPlayer");
+  const v =
+    starter && editor
+      ? (editor.property(starter, "EnableMouseLockOption") as
+          { type?: string; value?: unknown } | undefined)
+      : undefined;
+  return !(v?.type === "Bool" && v.value === false);
+}
+
 function listenForKeys() {
   const handle = (state: "Begin" | "End") => (e: KeyboardEvent) => {
     if (!session) return;
@@ -142,6 +156,14 @@ function listenForKeys() {
     if (state === "End") controls.keys.delete(e.code);
     if (e.repeat || typing(e.target)) return;
     if (state === "Begin") controls.keys.add(e.code);
+    // Shift toggles shift-lock, like Roblox (unless StarterPlayer.EnableMouseLockOption is off).
+    if (
+      state === "Begin" &&
+      (e.code === "ShiftLeft" || e.code === "ShiftRight") &&
+      mouseLockAllowed()
+    ) {
+      toggleShiftLock();
+    }
     const key = keyCode(e.code);
     if (!key) return;
     session.input(state, "Keyboard", key);

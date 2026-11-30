@@ -74,6 +74,7 @@ end
 -- { op = "step", dt = seconds }
 function handlers.step(msg)
 	local step = math.clamp(msg.dt or 1 / 60, 0, 0.25)
+	rt.mouseDelta = rt.v2(0, 0)
 	rt.advance(step)
 	rt.tweenStep(step)
 	rt.runServiceStep(step)
@@ -137,6 +138,9 @@ end
 -- Pointer moved: { op = "mouse", x, y }
 function handlers.mouse(msg)
 	rt.mousePosition = rt.v2(msg.x, msg.y)
+	if msg.dx or msg.dy then
+		rt.mouseDelta = rt.v2(msg.dx or 0, msg.dy or 0)
+	end
 	local mouse = rt.getMouse()
 	if mouse then
 		mouse.X, mouse.Y = msg.x, msg.y

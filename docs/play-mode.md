@@ -71,7 +71,14 @@ A script that runs for 5 seconds without yielding is stopped with Roblox's timeo
   `GetPartBoundsInBox` / `GetPartBoundsInRadius` / `GetPartsInPart` with `OverlapParams`.
   Parts are tested as oriented boxes (balls and wedges too).
 - **Camera**: follows the character (drag to orbit, scroll/pinch to zoom) and writes its
-  CFrame back to `workspace.CurrentCamera`. When a script sets `CameraType` to Scriptable
+  CFrame back to `workspace.CurrentCamera`. Zooming all the way in (or
+  `CameraMode = LockFirstPerson`) is first person: your own character is hidden and turns
+  with the camera. Shift (or the lock button on touch screens) toggles shift-lock: the
+  camera goes over the right shoulder, the character faces where it looks, and with a
+  mouse the pointer is locked so moving it looks around (`StarterPlayer.EnableMouseLockOption`
+  turns it off). A script's `UserInputService.MouseBehavior = LockCenter` locks the pointer
+  on the next click, and `GetMouseDelta` reports locked mouse movement.
+  `CameraMinZoomDistance` / `CameraMaxZoomDistance` are respected. When a script sets `CameraType` to Scriptable
   (or Fixed), the view uses `CurrentCamera.CFrame` and `FieldOfView`, so menu cameras and
   cutscenes work.
 

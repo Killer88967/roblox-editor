@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { controls } from "@/lib/play/controls";
+import { controls, toggleShiftLock } from "@/lib/play/controls";
+import { mouseLockAllowed } from "@/stores/play";
 
 const STICK = 128;
 const KNOB = 52;
@@ -13,6 +14,7 @@ const KNOB = 52;
 export function TouchControls() {
   const [knob, setKnob] = useState<[number, number]>([0, 0]);
   const [jumping, setJumping] = useState(false);
+  const [locked, setLocked] = useState(controls.shiftLock);
   const base = useRef<HTMLDivElement>(null);
   const pointer = useRef<number | null>(null);
 
@@ -87,6 +89,23 @@ export function TouchControls() {
       >
         Jump
       </button>
+      {mouseLockAllowed() && (
+        <button
+          type="button"
+          aria-label="Shift lock"
+          aria-pressed={locked}
+          className={`absolute bottom-52 right-9 z-20 h-12 w-12 touch-none rounded-full border-2 border-white/30 text-lg ${
+            locked ? "bg-[#0B5AAF]/80" : "bg-black/25"
+          }`}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            toggleShiftLock();
+            setLocked(controls.shiftLock);
+          }}
+        >
+          🔒
+        </button>
+      )}
     </>
   );
 }
