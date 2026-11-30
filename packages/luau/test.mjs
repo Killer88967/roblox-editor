@@ -7,7 +7,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { LuauVM } from "./index.js";
 import { PlayHost } from "../../apps/web/src/lib/play/host.ts";
-import { obbOf, obbOverlap, stepCharacter } from "../../apps/web/src/lib/play/physics.ts";
+import {
+  obbOf,
+  obbOverlap,
+  r6Angles,
+  r6LimbMatrix,
+  stepCharacter,
+} from "../../apps/web/src/lib/play/physics.ts";
 
 const here = new URL(".", import.meta.url);
 // RBXE_WASM lets a local run swap in a different build of the WASM package.
@@ -384,5 +390,13 @@ for (let s = walk(landed, [0, 0], 1, true), i = 0; i < 60; i++) {
 }
 assert.ok(peak > 6 && peak < 8.5, `jumps about JumpHeight (${peak.toFixed(2)})`);
 assert.ok(obbOverlap(obbOf("leg", at(0, 1, 0), [1, 2.1, 1]), world[0]), "a foot on the floor touches it");
+
+const near = (a, b) => a.every((n, i) => Math.abs(n - b[i]) < 1e-6);
+const standing = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 3, 0, 1];
+assert.ok(near(r6LimbMatrix(standing, "Left Leg", 0).slice(12, 15), [-0.5, 1, 0]), "rest pose");
+assert.ok(near(r6LimbMatrix(standing, "Left Leg", Math.PI / 2).slice(12, 15), [-0.5, 2, -1]), "a leg swings forward about the hip");
+const walking = r6Angles({ time: 0, phase: Math.PI / 2, walk: 1, airborne: false });
+assert.ok(walking["Left Leg"] > 0 && walking["Right Leg"] < 0 && walking["Left Arm"] < 0, "arms and legs swing in opposition");
+assert.ok(r6Angles({ time: 0, phase: 0, walk: 0, airborne: true })["Left Arm"] > 2, "arms up in the air");
 
 console.log(`play mode: ${expectations.length} checks passed, character controller ok`);
